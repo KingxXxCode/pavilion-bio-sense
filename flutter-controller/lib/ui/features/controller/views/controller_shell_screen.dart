@@ -81,7 +81,7 @@ class ControllerShellScreen extends StatelessWidget {
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          viewModel.mqttMessage,
+                          '${viewModel.mqttMessage}  TX #${viewModel.packetsSent}',
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 11.5,

@@ -17,9 +17,7 @@ import {
   loadSavedMqttConfig
 } from './mqtt/mqttClient.js';
 
-// ---------------------------------------------------------------------------
-// 1. THREE.JS RENDERER, SCENE, CAMERA & POST-PROCESSING
-// ---------------------------------------------------------------------------
+// 1. Three.js Renderer, Scene, Camera & Post-Processing
 const canvasRoot = document.getElementById('canvas-root');
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -35,15 +33,15 @@ canvasRoot.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x06090e);
-scene.fog = new THREE.FogExp2(0x06090e, 0.055);
+scene.fog = new THREE.FogExp2(0x06090e, 0.052);
 
 const camera = new THREE.PerspectiveCamera(
   44,
   window.innerWidth / window.innerHeight,
   0.1,
-  45
+  48
 );
-camera.position.set(1.65, 2.28, 4.45);
+camera.position.set(1.95, 2.38, 4.75);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -51,11 +49,10 @@ controls.dampingFactor = 0.06;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.minPolarAngle = 0.18;
 controls.minDistance = 1.6;
-controls.maxDistance = 11.5;
-controls.target.set(-0.25, 1.24, -1.25);
+controls.maxDistance = 12.0;
+controls.target.set(-0.15, 1.24, -1.15);
 controls.update();
 
-// Post-processing bloom (crisp luminous particle & architectural edge glow)
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
@@ -68,24 +65,23 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 let bloomEnabled = true;
 
-// ---------------------------------------------------------------------------
-// 2. BOOTH DIGITAL TWIN, LIVE SCREENS & HOLOGRAPHIC PEOPLE
-// ---------------------------------------------------------------------------
-const screenDisplays = new BoothScreenDisplays();
+// 2. Booth Digital Twin, Video Screens & Holographic People/Presenters
+let updateVideoMuteUi = () => {};
+const screenDisplays = new BoothScreenDisplays({
+  onMuteChange: (muted) => updateVideoMuteUi(muted)
+});
 const booth = createBoothScene(screenDisplays);
 scene.add(booth.root);
 
 const peopleManager = new PeopleManager(scene);
 const standbySim = new StandbySimulator();
 
-// ---------------------------------------------------------------------------
-// 3. CAMERA PRESET DIRECTOR
-// ---------------------------------------------------------------------------
+// 3. Camera Preset Director
 const CAMERA_PRESETS = {
-  hero: { pos: new THREE.Vector3(1.85, 2.22, 4.35), target: new THREE.Vector3(-0.2, 1.22, -1.2) },
-  front: { pos: new THREE.Vector3(0.0, 1.85, 4.75), target: new THREE.Vector3(0.0, 1.32, -1.85) },
-  side: { pos: new THREE.Vector3(3.15, 1.95, 3.35), target: new THREE.Vector3(-2.35, 1.32, -0.55) },
-  top: { pos: new THREE.Vector3(0.0, 7.6, 2.35), target: new THREE.Vector3(0.0, 0.25, -0.35) },
+  hero: { pos: new THREE.Vector3(1.95, 2.38, 4.75), target: new THREE.Vector3(-0.15, 1.24, -1.15) },
+  front: { pos: new THREE.Vector3(0.0, 1.92, 5.1), target: new THREE.Vector3(0.0, 1.32, -1.85) },
+  side: { pos: new THREE.Vector3(3.4, 2.02, 3.6), target: new THREE.Vector3(-2.3, 1.32, -0.55) },
+  top: { pos: new THREE.Vector3(0.0, 8.0, 2.55), target: new THREE.Vector3(0.0, 0.25, -0.35) },
   orbit: null
 };
 
@@ -98,10 +94,8 @@ let focusedPersonId = null;
 function setCameraPreset(presetName) {
   if (!presetName) return;
   if (presetName === 'focus') {
-    const first = Array.from(peopleManager.entities.values())[0];
-    if (first) {
-      focusOnPerson(first.id);
-    }
+    const first = Array.from(peopleManager.visitors.values())[0];
+    if (first) focusOnPerson(first.id);
     return;
   }
 
@@ -133,7 +127,6 @@ function focusOnPerson(personId) {
   document.querySelectorAll('.cam-btn').forEach((btn) => btn.classList.remove('active'));
 }
 
-// Stop auto-transition if the presenter manually orbits with the mouse
 controls.addEventListener('start', () => {
   cameraTransitioning = false;
   if (activeCameraPreset === 'orbit') {
@@ -142,9 +135,7 @@ controls.addEventListener('start', () => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// 4. HUD, LABELS OVERLAY & MQTT BRIDGE
-// ---------------------------------------------------------------------------
+// 4. HUD, Labels Overlay & MQTT Bridge
 const labelsOverlay = new LabelsOverlay(
   document.getElementById('labels-layer'),
   document.getElementById('subjects-rail'),
@@ -163,11 +154,32 @@ const brokerPresetSelect = document.getElementById('select-broker-preset');
 const brokerInput = document.getElementById('input-broker');
 const roomInput = document.getElementById('input-room');
 const computedTopicEl = document.getElementById('computed-topic');
+const screenModeSelect = document.getElementById('select-screen-mode');
 const settingsDrawer = document.getElementById('settings-drawer');
+const videoMuteBtn = document.getElementById('btn-video-mute');
+const videoMuteText = document.getElementById('video-mute-text');
+const iconSoundOn = document.getElementById('icon-sound-on');
+const iconSoundOff = document.getElementById('icon-sound-off');
+const videoMuteCheckbox = document.getElementById('toggle-video-mute');
+
+updateVideoMuteUi = (muted) => {
+  const isMuted = Boolean(muted);
+  videoMuteBtn.classList.toggle('is-muted', isMuted);
+  videoMuteBtn.setAttribute('aria-pressed', String(isMuted));
+  videoMuteText.textContent = isMuted ? 'Unmute Video' : 'Mute Video';
+  iconSoundOn.style.display = isMuted ? 'none' : 'block';
+  iconSoundOff.style.display = isMuted ? 'block' : 'none';
+  if (videoMuteCheckbox) {
+    videoMuteCheckbox.checked = isMuted;
+  }
+};
+updateVideoMuteUi(screenDisplays.muted);
 
 let liveMqttActive = false;
-let lastMqttPacketTime = 0;
 let lastMqttMode = 'standby';
+let lastRemoteCameraPreset = null;
+let lastRemoteScreenMode = null;
+let lastRemoteVideoMuted = null;
 
 function updateDemoButtonUi() {
   if (liveMqttActive) {
@@ -193,8 +205,11 @@ roomInput.value = initialConfig.roomId;
 computedTopicEl.textContent = initialConfig.topic;
 
 if (
-  initialConfig.brokerUrl === 'wss://broker.emqx.io:8084/mqtt' ||
-  initialConfig.brokerUrl === 'wss://broker.hivemq.com:8884/mqtt'
+  [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://test.mosquitto.org:8081/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt'
+  ].includes(initialConfig.brokerUrl)
 ) {
   brokerPresetSelect.value = initialConfig.brokerUrl;
 } else {
@@ -212,21 +227,41 @@ const mqttBridge = new BoothMqttBridge({
     statusLabelEl.textContent = message;
     computedTopicEl.textContent = topic;
   },
-  onTelemetry(payload) {
+  onTelemetry(payload, rxCount) {
     liveMqttActive = true;
     standbySim.enabled = false;
-    lastMqttPacketTime = performance.now();
     lastMqttMode = payload.mode || 'manual';
 
     statusDotEl.className = 'live-dot live-stream';
-    statusLabelEl.textContent = `Live MQTT · ${mqttBridge.roomId}`;
-    metaLastMsgEl.textContent = new Date().toLocaleTimeString();
+    statusLabelEl.textContent = `Live · ${mqttBridge.roomId} (RX #${rxCount})`;
+    metaLastMsgEl.textContent = `${new Date().toLocaleTimeString()} (#${rxCount})`;
 
-    peopleManager.reconcile(payload.people);
+    peopleManager.reconcileVisitors(payload.people);
+    if (payload.presenters !== null) {
+      peopleManager.reconcilePresenters(payload.presenters);
+    }
     updateDemoButtonUi();
 
-    if (payload.cameraPreset && payload.cameraPreset !== activeCameraPreset) {
-      setCameraPreset(payload.cameraPreset);
+    if (payload.cameraPreset && payload.cameraPreset !== lastRemoteCameraPreset) {
+      lastRemoteCameraPreset = payload.cameraPreset;
+      if (payload.cameraPreset !== activeCameraPreset) {
+        setCameraPreset(payload.cameraPreset);
+      }
+    }
+    if (payload.screenMode && payload.screenMode !== lastRemoteScreenMode) {
+      lastRemoteScreenMode = payload.screenMode;
+      if (payload.screenMode !== screenDisplays.mode) {
+        screenDisplays.setMode(payload.screenMode);
+        screenModeSelect.value = payload.screenMode;
+      }
+    }
+    if (payload.videoMuted !== null && payload.videoMuted !== lastRemoteVideoMuted) {
+      const isInitialSync = lastRemoteVideoMuted === null;
+      lastRemoteVideoMuted = payload.videoMuted;
+      // On first remote packet only enforce mute=true; subsequent explicit toggles apply both ways
+      if (!isInitialSync || payload.videoMuted === true) {
+        screenDisplays.setMuted(payload.videoMuted, { fromUser: false });
+      }
     }
   }
 });
@@ -234,16 +269,13 @@ const mqttBridge = new BoothMqttBridge({
 mqttBridge.connect(initialConfig.brokerUrl, initialConfig.roomId);
 updateDemoButtonUi();
 
-// ---------------------------------------------------------------------------
-// 5. UI INTERACTIONS & SHORTCUTS
-// ---------------------------------------------------------------------------
+// 5. UI Controls & Keyboard Shortcuts
 document.querySelectorAll('.cam-btn').forEach((btn) => {
   btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
 });
 
 demoToggleBtn.addEventListener('click', () => {
   if (liveMqttActive) {
-    // Allow returning to local standby preview if presenter wants
     liveMqttActive = false;
     standbySim.enabled = true;
     statusDotEl.className = 'live-dot connected';
@@ -251,7 +283,7 @@ demoToggleBtn.addEventListener('click', () => {
   } else {
     standbySim.enabled = !standbySim.enabled;
     if (!standbySim.enabled) {
-      peopleManager.reconcile([]);
+      peopleManager.reconcileVisitors([]);
     }
   }
   updateDemoButtonUi();
@@ -273,6 +305,10 @@ brokerPresetSelect.addEventListener('change', () => {
   }
 });
 
+screenModeSelect.addEventListener('change', () => {
+  screenDisplays.setMode(screenModeSelect.value);
+});
+
 roomInput.addEventListener('input', () => {
   computedTopicEl.textContent = buildTopic(roomInput.value);
 });
@@ -291,9 +327,7 @@ document.getElementById('btn-copy-link').addEventListener('click', async () => {
     const btn = document.getElementById('btn-copy-link');
     btn.textContent = 'Copied Controller URL';
     setTimeout(() => (btn.textContent = 'Copy Controller URL'), 1600);
-  } catch (_) {
-    // ignore clipboard fallback
-  }
+  } catch (_) {}
 });
 
 document.querySelectorAll('[data-scenario]').forEach((btn) => {
@@ -301,20 +335,26 @@ document.querySelectorAll('[data-scenario]').forEach((btn) => {
     liveMqttActive = false;
     standbySim.setScenario(btn.dataset.scenario);
     if (btn.dataset.scenario === 'clear') {
-      peopleManager.reconcile([]);
+      peopleManager.reconcileVisitors([]);
     }
     updateDemoButtonUi();
   });
 });
 
+videoMuteBtn.addEventListener('click', () => {
+  screenDisplays.toggleMute();
+});
+
+videoMuteCheckbox.addEventListener('change', (e) => {
+  screenDisplays.setMuted(e.target.checked, { fromUser: true });
+});
+
 document.getElementById('toggle-tags').addEventListener('change', (e) => {
   labelsOverlay.setVisible(e.target.checked);
 });
-
 document.getElementById('toggle-beams').addEventListener('change', (e) => {
   peopleManager.showBeams = e.target.checked;
 });
-
 document.getElementById('toggle-bloom').addEventListener('change', (e) => {
   bloomEnabled = e.target.checked;
 });
@@ -322,7 +362,6 @@ document.getElementById('toggle-bloom').addEventListener('change', (e) => {
 function toggleHudHidden() {
   document.body.classList.toggle('hud-hidden');
 }
-
 document.getElementById('btn-hud-hide').addEventListener('click', toggleHudHidden);
 document.getElementById('btn-restore-hud').addEventListener('click', toggleHudHidden);
 
@@ -333,13 +372,13 @@ function toggleFullscreen() {
     document.exitFullscreen?.().catch(() => {});
   }
 }
-
 document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
 
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === 'h') toggleHudHidden();
+  else if (k === 'm') screenDisplays.toggleMute();
   else if (k === 'f') toggleFullscreen();
   else if (k === 's') toggleSettings();
   else if (k === '1') setCameraPreset('hero');
@@ -359,9 +398,7 @@ window.addEventListener('resize', () => {
   composer.setSize(w, h);
 });
 
-// ---------------------------------------------------------------------------
-// 6. MAIN REAL-TIME RENDER LOOP
-// ---------------------------------------------------------------------------
+// 6. Main Render Loop
 const clock = new THREE.Clock();
 let lastStandbyFeed = 0;
 
@@ -370,24 +407,23 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.08);
   const elapsed = clock.elapsedTime;
 
-  // Feed gentle standby simulation when no live MQTT messages have taken over
   if (!liveMqttActive && standbySim.enabled && elapsed - lastStandbyFeed > 0.25) {
     lastStandbyFeed = elapsed;
-    peopleManager.reconcile(standbySim.sample(elapsed));
+    const sample = standbySim.sample(elapsed);
+    peopleManager.reconcileVisitors(sample.people);
+    peopleManager.reconcilePresenters(sample.presenters);
   }
 
-  // Update holographic people shaders, heartbeat & respiration envelopes
-  const activePeople = peopleManager.update(dt, elapsed);
+  const { visitors, presenters, all } = peopleManager.update(dt, elapsed);
 
-  // Update occupancy readout
-  occupancyLabelEl.textContent =
-    activePeople.length === 1 ? '1 person detected' : `${activePeople.length} people detected`;
+  const vText = visitors.length === 1 ? '1 visitor' : `${visitors.length} visitors`;
+  const pText = presenters.length === 1 ? '1 presenter' : `${presenters.length} presenters`;
+  occupancyLabelEl.textContent = `${vText}, ${pText}`;
 
-  // Update booth floor radar shader, ceiling particles, and live wall screen CanvasTextures
-  booth.update(elapsed, activePeople);
+  booth.update(elapsed, all);
   screenDisplays.update(
     elapsed,
-    activePeople.map((p) => ({
+    visitors.map((p) => ({
       id: p.id,
       label: p.label,
       x: p.normX,
@@ -397,15 +433,19 @@ function animate() {
     })),
     {
       live: liveMqttActive,
-      topic: mqttBridge.topic
+      topic: mqttBridge.topic,
+      presenterCount: presenters.length
     }
   );
 
-  // Camera director smooth transitions / cinematic auto-orbit / subject focus
   if (activeCameraPreset === 'orbit') {
     const angle = elapsed * 0.14;
-    const radius = 5.15;
-    camGoalPos.set(Math.sin(angle) * radius * 0.72, 2.18 + Math.sin(elapsed * 0.23) * 0.28, Math.cos(angle) * radius * 0.55 + 2.2);
+    const radius = 5.3;
+    camGoalPos.set(
+      Math.sin(angle) * radius * 0.72,
+      2.25 + Math.sin(elapsed * 0.23) * 0.28,
+      Math.cos(angle) * radius * 0.55 + 2.35
+    );
     camGoalTarget.set(0.0, 1.24, -1.05);
     camera.position.lerp(camGoalPos, Math.min(1, dt * 1.8));
     controls.target.lerp(camGoalTarget, Math.min(1, dt * 2.2));
@@ -436,15 +476,13 @@ function animate() {
 
   controls.update();
 
-  // Render scene (with optional bloom post-processing)
   if (bloomEnabled) {
     composer.render();
   } else {
     renderer.render(scene, camera);
   }
 
-  // Project floating 3D vitals callouts cleanly onto viewport
-  labelsOverlay.update(activePeople, camera, window.innerWidth, window.innerHeight, elapsed);
+  labelsOverlay.update(visitors, presenters, camera, window.innerWidth, window.innerHeight, elapsed);
 }
 
 animate();

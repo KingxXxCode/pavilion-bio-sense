@@ -1,13 +1,17 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:mqtt_client/mqtt_client.dart';
+
 import '../../domain/models/booth_models.dart';
 import 'mqtt_client_factory.dart';
+import 'mqtt_web_bridge.dart';
 
 class MqttPublisherService {
   MqttClient? _client;
   MqttConfig _config = const MqttConfig();
+  bool _usingWebBridge = false;
 
   MqttLinkStatus _status = MqttLinkStatus.disconnected;
   MqttLinkStatus get status => _status;
@@ -24,11 +28,24 @@ class MqttPublisherService {
     _config = config;
     _emitStatus(MqttLinkStatus.connecting, 'Connecting to ${config.host}...');
 
+    // On Flutter Web, prefer our native MQTT.js bridge (identical engine to Three.js visualizer!)
+    if (kIsWeb && isWebMqttBridgeAvailable) {
+      _usingWebBridge = true;
+      await webMqttConnect(
+        config: config,
+        onStatus: (status, msg) => _emitStatus(status, msg),
+      );
+      return;
+    }
+
+    _usingWebBridge = false;
     final rand = Random();
-    final suffix = List.generate(8, (_) => rand.nextInt(16).toRadixString(16)).join();
+    final suffix =
+        List.generate(8, (_) => rand.nextInt(16).toRadixString(16)).join();
     final clientId = 'booth_ctrl_$suffix';
 
     final client = createPlatformMqttClient(config, clientId);
+    client.setProtocolV311();
     client.logging(on: false);
     client.keepAlivePeriod = 25;
     client.autoReconnect = true;
@@ -83,35 +100,56 @@ class MqttPublisherService {
 
   bool publishTelemetry({
     required List<BoothSubject> subjects,
+    required List<BoothPresenter> presenters,
     required ControlMode mode,
     String? cameraPreset,
+    String? screenMode,
+    bool? videoMuted,
+    bool reliable = false,
   }) {
+    final payloadMap = <String, dynamic>{
+      'version': 2,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'mode': mode == ControlMode.camera ? 'camera' : 'manual',
+      'booth': {'widthMeters': 8.8, 'depthMeters': 6.4},
+      'count': subjects.length,
+      'people': subjects.map((s) => s.toJson()).toList(),
+      'presenters': presenters.map((p) => p.toJson()).toList(),
+    };
+
+    if (cameraPreset != null && cameraPreset.isNotEmpty) {
+      payloadMap['cameraPreset'] = cameraPreset;
+    }
+    if (screenMode != null && screenMode.isNotEmpty) {
+      payloadMap['screenMode'] = screenMode;
+    }
+    if (videoMuted != null) {
+      payloadMap['videoMuted'] = videoMuted;
+    }
+
+    final encoded = jsonEncode(payloadMap);
+
+    if (_usingWebBridge) {
+      return webMqttPublish(
+        topic: _config.topic,
+        payload: encoded,
+        qos1: reliable,
+      );
+    }
+
     final client = _client;
     if (client == null ||
         client.connectionStatus?.state != MqttConnectionState.connected) {
       return false;
     }
 
-    final payloadMap = <String, dynamic>{
-      'version': 1,
-      'timestamp': DateTime.now().millisecondsSinceEpoch,
-      'mode': mode == ControlMode.camera ? 'camera' : 'manual',
-      'booth': {'widthMeters': 8.8, 'depthMeters': 5.8},
-      'count': subjects.length,
-      'people': subjects.map((s) => s.toJson()).toList(),
-    };
-
-    if (cameraPreset != null && cameraPreset.isNotEmpty) {
-      payloadMap['cameraPreset'] = cameraPreset;
-    }
-
     final builder = MqttClientPayloadBuilder();
-    builder.addUTF8String(jsonEncode(payloadMap));
+    builder.addUTF8String(encoded);
 
     try {
       client.publishMessage(
         _config.topic,
-        MqttQos.atMostOnce,
+        reliable ? MqttQos.atLeastOnce : MqttQos.atMostOnce,
         builder.payload!,
         retain: false,
       );
@@ -122,6 +160,10 @@ class MqttPublisherService {
   }
 
   void disconnect() {
+    if (_usingWebBridge) {
+      webMqttDisconnect();
+      _usingWebBridge = false;
+    }
     final existing = _client;
     _client = null;
     if (existing != null) {

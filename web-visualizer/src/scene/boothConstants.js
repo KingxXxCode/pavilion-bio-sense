@@ -1,31 +1,45 @@
 import * as THREE from 'three';
 
 /**
- * Spatial coordinate contract matching the physical booth from the venue video.
+ * Spatial coordinate contract matching the physical booth from the venue video,
+ * with a dedicated presenter walkway corridor between the rear screens and the
+ * back of the 3 monolithic demo tables.
+ *
  * Normalized MQTT coordinates (x, y) in [0..1]:
- *   x = 0.0 -> Left side (Bay 1 edge), x = 0.5 -> Center (Bay 2), x = 1.0 -> Right side (Bay 3 edge)
- *   y = 0.0 -> Right in front of the main back podium tables
- *   y = 1.0 -> Front visitor perimeter of the booth
+ *   Visitors (in front of the tables):
+ *     x = 0.0 -> Left (Bay 1 edge), x = 0.5 -> Center (Bay 2), x = 1.0 -> Right (Bay 3 edge)
+ *     y = 0.0 -> Front edge of demo tables, y = 1.0 -> Booth entrance perimeter
+ *   Presenters (standing between the rear wall screens and the demo tables):
+ *     x = 0.0 -> Left behind Bay 1, x = 0.5 -> Center behind Bay 2, x = 1.0 -> Right behind Bay 3
+ *     y = 0.0 -> Closer to rear screens, y = 1.0 -> Closer to back of demo tables
  */
 export const BOOTH = {
   width: 8.8,
-  depth: 5.8,
+  depth: 6.4,
   height: 3.45,
-  backWallZ: -2.6,
+  backWallZ: -2.75,
   leftWallX: -4.4,
   rightWallX: 4.4,
   bayPositionsX: [-2.42, 0.0, 2.42],
-  tableZ: -1.78,
+  // Tables pulled forward to leave a ~1.05m illuminated corridor behind them for presenters
+  tableZ: -1.12,
   tableWidth: 1.66,
   tableHeight: 0.96,
-  tableDepth: 0.78,
-  sensorOrigin: new THREE.Vector3(0, 1.06, -1.52),
-  // Active standing floor zone where visitors are mapped from normalized MQTT (x, y)
+  tableDepth: 0.72,
+  sensorOrigin: new THREE.Vector3(0, 1.06, -0.82),
+  // Presenter corridor between rear screens (Z=-2.5) and back of tables (Z=-1.48)
+  presenterZone: {
+    minX: -3.05,
+    maxX: 3.05,
+    minZ: -2.28,
+    maxZ: -1.68
+  },
+  // Visitor sensing floor zone in front of the tables
   zone: {
     minX: -3.25,
     maxX: 3.25,
-    minZ: -0.95,
-    maxZ: 2.35
+    minZ: -0.35,
+    maxZ: 2.55
   }
 };
 
@@ -37,22 +51,22 @@ export function normalizedToBoothWorld(nx, ny, out = new THREE.Vector3()) {
   return out.set(wx, 0, wz);
 }
 
-/**
- * Physiological ECG-inspired biphasic cardiac pulse wave in [0..1].
- * phase in [0..1) represents one full heartbeat cycle (BPM / 60 Hz).
- */
+export function normalizedToPresenterWorld(nx, ny, out = new THREE.Vector3()) {
+  const cx = THREE.MathUtils.clamp(Number.isFinite(nx) ? nx : 0.5, 0.04, 0.96);
+  const cy = THREE.MathUtils.clamp(Number.isFinite(ny) ? ny : 0.5, 0.05, 0.95);
+  const wx = THREE.MathUtils.lerp(BOOTH.presenterZone.minX, BOOTH.presenterZone.maxX, cx);
+  const wz = THREE.MathUtils.lerp(BOOTH.presenterZone.minZ, BOOTH.presenterZone.maxZ, cy);
+  return out.set(wx, 0, wz);
+}
+
 export function cardiacPulseEnvelope(phase) {
   const p = ((phase % 1) + 1) % 1;
-  // Sharp systolic R-peak (S1) + softer dicrotic T-wave echo (S2)
   const s1 = Math.exp(-Math.pow((p - 0.14) / 0.042, 2));
   const s2 = 0.42 * Math.exp(-Math.pow((p - 0.34) / 0.068, 2));
   const dip = -0.14 * Math.exp(-Math.pow((p - 0.08) / 0.022, 2));
   return Math.max(0, Math.min(1.0, s1 + s2 + dip));
 }
 
-/**
- * Signed ECG waveform sample in [-0.35..1.0] for oscilloscope drawing.
- */
 export function ecgWaveformSample(phase) {
   const p = ((phase % 1) + 1) % 1;
   const pWave = 0.14 * Math.exp(-Math.pow((p - 0.12) / 0.032, 2));
@@ -63,10 +77,6 @@ export function ecgWaveformSample(phase) {
   return pWave + qDip + rSpike + sDip + tWave;
 }
 
-/**
- * Asymmetric physiological respiration envelope in [0..1].
- * Inhale (~40% of cycle) rises cleanly; exhale (~60%) eases out gently.
- */
 export function respirationEnvelope(phase) {
   const p = ((phase % 1) + 1) % 1;
   if (p < 0.4) {

@@ -2,6 +2,12 @@
 
 Real-time contactless biometric simulation tailored to your exhibition booth (three matte-obsidian demo podium tables with recessed widescreen displays behind them, side display bay, white bar stools, ceiling track spotlights, and dark grid floor).
 
+## Live Deployed Links (HTTPS — GitHub Pages)
+
+- **3D Booth Visualizer (Open on Laptop / 55" TV):** https://kingxxxcode.github.io/pavilion-bio-sense/
+- **Flutter Web Presenter Controller (Open on Phone Browser — Manual Map + Live Camera AI):** https://kingxxxcode.github.io/pavilion-bio-sense/controller/
+- **GitHub Repository:** https://github.com/KingxXxCode/pavilion-bio-sense
+
 ## Architecture
 
 1. **`web-visualizer/` (Laptop / Big Display — Three.js + GLSL + MQTT over WSS)**

@@ -6,10 +6,6 @@ import {
   vitalStateLabel
 } from '../scene/boothConstants.js';
 
-/**
- * Manages the 3D-projected floating biometric callouts over each particle humanoid
- * plus the subtle bottom occupancy telemetry rail.
- */
 export class LabelsOverlay {
   constructor(labelsRoot, railRoot, { onSelectPerson }) {
     this.labelsRoot = labelsRoot;
@@ -34,7 +30,7 @@ export class LabelsOverlay {
     this._lastRailKey = '';
   }
 
-  _createTagDom(entity) {
+  _createVisitorTagDom() {
     const el = document.createElement('div');
     el.className = 'person-tag';
     el.innerHTML = `
@@ -59,6 +55,7 @@ export class LabelsOverlay {
     `;
     this.labelsRoot.appendChild(el);
     return {
+      isPresenter: false,
       el,
       card: el.querySelector('.person-tag-card'),
       nameEl: el.querySelector('.person-tag-name'),
@@ -72,16 +69,38 @@ export class LabelsOverlay {
     };
   }
 
-  update(entities, camera, viewportW, viewportH, elapsed) {
+  _createPresenterTagDom() {
+    const el = document.createElement('div');
+    el.className = 'person-tag presenter-tag';
+    el.innerHTML = `
+      <div class="presenter-tag-pill">
+        <span class="presenter-dot"></span>
+        <span class="presenter-tag-name"></span>
+      </div>
+      <div class="presenter-tag-stem"></div>
+    `;
+    this.labelsRoot.appendChild(el);
+    return {
+      isPresenter: true,
+      el,
+      nameEl: el.querySelector('.presenter-tag-name')
+    };
+  }
+
+  update(visitors, presenters, camera, viewportW, viewportH, elapsed) {
     const liveIds = new Set();
+    const all = [...visitors, ...presenters];
 
-    entities.forEach((entity) => {
-      liveIds.add(entity.id);
+    all.forEach((entity) => {
+      const key = `${entity.role}:${entity.id}`;
+      liveIds.add(key);
 
-      let node = this.tagNodes.get(entity.id);
+      let node = this.tagNodes.get(key);
       if (!node) {
-        node = this._createTagDom(entity);
-        this.tagNodes.set(entity.id, node);
+        node = entity.isPresenter
+          ? this._createPresenterTagDom()
+          : this._createVisitorTagDom();
+        this.tagNodes.set(key, node);
       }
 
       if (!this.visible) return;
@@ -89,7 +108,6 @@ export class LabelsOverlay {
       entity.getTagAnchorWorld(this._projVec);
       this._projVec.project(camera);
 
-      // Hide if behind camera
       if (this._projVec.z > 1 || this._projVec.z < -1) {
         node.el.style.opacity = '0';
         return;
@@ -97,6 +115,14 @@ export class LabelsOverlay {
 
       const sx = (this._projVec.x * 0.5 + 0.5) * viewportW;
       const sy = (-this._projVec.y * 0.5 + 0.5) * viewportH;
+
+      node.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      node.el.style.opacity = Math.max(0, Math.min(1, entity.opacity)).toFixed(2);
+
+      if (entity.isPresenter) {
+        node.nameEl.textContent = entity.label;
+        return;
+      }
 
       const accent = vitalStateColorHex(entity.heartRate);
       node.card.style.setProperty('--accent-color', accent);
@@ -110,16 +136,11 @@ export class LabelsOverlay {
       const breathScale = 0.85 + entity.breathLevel * 0.6;
       node.breathPip.style.transform = `scale(${breathScale.toFixed(2)})`;
 
-      node.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-      node.el.style.opacity = Math.min(1, entity.opacity).toFixed(2);
-
-      // Draw crisp mini dual-trace ECG + breath sparkline
       const ctx = node.waveCtx;
       const cw = node.waveCanvas.width;
       const ch = node.waveCanvas.height;
       ctx.clearRect(0, 0, cw, ch);
 
-      // Soft respiration wave underneath
       const rrFreq = Math.max(0.08, entity.respirationRate / 60);
       ctx.beginPath();
       for (let i = 0; i <= 48; i++) {
@@ -134,7 +155,6 @@ export class LabelsOverlay {
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // Sharp ECG cardiac waveform on top
       const hrFreq = Math.max(0.4, entity.heartRate / 60);
       ctx.beginPath();
       for (let i = 0; i <= 72; i++) {
@@ -150,39 +170,48 @@ export class LabelsOverlay {
       ctx.stroke();
     });
 
-    // Prune DOM tags for removed subjects
-    for (const [id, node] of this.tagNodes.entries()) {
-      if (!liveIds.has(id)) {
+    for (const [key, node] of this.tagNodes.entries()) {
+      if (!liveIds.has(key)) {
         node.el.remove();
-        this.tagNodes.delete(id);
+        this.tagNodes.delete(key);
       }
     }
 
-    // Update bottom telemetry rail efficiently
-    const railKey = entities
-      .map(
-        (e) =>
-          `${e.id}:${e.label}:${Math.round(e.heartRate)}:${Math.round(e.respirationRate)}:${
-            this.focusedId === e.id ? 1 : 0
-          }`
-      )
-      .join('|');
+    const railKey =
+      visitors
+        .map(
+          (e) =>
+            `${e.id}:${e.label}:${Math.round(e.heartRate)}:${Math.round(e.respirationRate)}:${
+              this.focusedId === e.id ? 1 : 0
+            }`
+        )
+        .join('|') + `::P=${presenters.length}`;
 
     if (railKey !== this._lastRailKey) {
       this._lastRailKey = railKey;
-      this._renderRail(entities);
+      this._renderRail(visitors, presenters);
     }
   }
 
-  _renderRail(entities) {
-    if (entities.length === 0) {
+  _renderRail(visitors, presenters) {
+    if (visitors.length === 0 && presenters.length === 0) {
       this.railRoot.innerHTML =
-        '<div class="rail-empty">Booth floor clear — waiting for subjects from controller</div>';
+        '<div class="rail-empty">Booth floor clear — add visitors or presenters from controller</div>';
       return;
     }
 
     this.railRoot.innerHTML = '';
-    entities.forEach((entity) => {
+
+    if (presenters.length > 0) {
+      const presBadge = document.createElement('div');
+      presBadge.className = 'rail-presenter-chip';
+      presBadge.innerHTML = `<span class="presenter-dot"></span><strong>${presenters.length} ${
+        presenters.length === 1 ? 'Presenter' : 'Presenters'
+      }</strong>`;
+      this.railRoot.appendChild(presBadge);
+    }
+
+    visitors.forEach((entity) => {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `rail-subject${this.focusedId === entity.id ? ' focused' : ''}`;

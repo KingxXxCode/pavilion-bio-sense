@@ -33,6 +33,19 @@
 
     <!-- Minimal top-right controls toggle & fullscreen -->
     <div id="hud-top-right" class="hud-element">
+      <button id="btn-video-mute" class="hud-pill mute-pill" title="Mute / Unmute Background Video (M)" aria-pressed="false">
+        <svg id="icon-sound-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="icon-sound-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+        <span id="video-mute-text">Mute Video</span>
+      </button>
       <button id="btn-demo-toggle" class="hud-pill" title="Toggle local demo simulation when no MQTT stream is active">
         <span class="pill-dot"></span>
         <span id="demo-toggle-text">Standby Sim</span>
@@ -87,6 +100,7 @@
           <label for="input-broker">Public MQTT Broker (WSS)</label>
           <select id="select-broker-preset">
             <option value="wss://broker.emqx.io:8084/mqtt">EMQX Public (wss://broker.emqx.io:8084/mqtt)</option>
+            <option value="wss://test.mosquitto.org:8081/mqtt">Mosquitto Public (wss://test.mosquitto.org:8081/mqtt)</option>
             <option value="wss://broker.hivemq.com:8884/mqtt">HiveMQ Public (wss://broker.hivemq.com:8884/mqtt)</option>
             <option value="custom">Custom WebSocket URL</option>
           </select>
@@ -120,6 +134,19 @@
         </div>
 
         <div class="field-group">
+          <label for="select-screen-mode">Booth Wall Screens</label>
+          <select id="select-screen-mode">
+            <option value="video" selected>HAYAT Video (All Screens)</option>
+            <option value="hybrid">Hybrid (Video Center + Live Telemetry Sides)</option>
+            <option value="telemetry">Live Telemetry Only</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label class="toggle-row">
+            <span>Mute Background Video</span>
+            <input type="checkbox" id="toggle-video-mute" />
+          </label>
           <label class="toggle-row">
             <span>Floating 3D Vitals Tags</span>
             <input type="checkbox" id="toggle-tags" checked />
@@ -137,7 +164,7 @@
         <div class="meta-box">
           <div class="meta-row"><span>Mode</span><strong id="meta-mode">Standby</strong></div>
           <div class="meta-row"><span>Last packet</span><strong id="meta-last-msg">—</strong></div>
-          <div class="meta-row"><span>Shortcuts</span><strong>H Cinema / F Fullscreen / 1-5 Views</strong></div>
+          <div class="meta-row"><span>Shortcuts</span><strong>M Mute / H Cinema / F Full / 1-5</strong></div>
         </div>
       </div>
     </aside>

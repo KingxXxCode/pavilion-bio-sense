@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { ecgWaveformSample, respirationEnvelope, vitalStateColorHex } from './boothConstants.js';
 
 /**
- * Generates live animated CanvasTextures for the 3 back-wall recessed displays
- * plus the left side-wall display — keeping the booth's physical screens alive
- * with real-time ECG traces, spatial radar, and biometric frequency spectra.
+ * Manages both:
+ *  1. The looping HAYAT showcase VideoTexture (`./hayat-screen.mp4`) playing across
+ *     the booth's recessed wall displays.
+ *  2. Live animated CanvasTextures (ECG waveforms, spatial radar, harmonic spectrum,
+ *     and side-wall occupancy overview) so users can run Video on all 3 main screens
+ *     (default), Hybrid (Video Center + Live Telemetry Sides), or Telemetry Only.
  */
 export class BoothScreenDisplays {
-  constructor() {
+  constructor({ onMuteChange } = {}) {
+    this.onMuteChange = onMuteChange;
     this.screens = {
       bay1: this._createScreenCanvas(1024, 576),
       bay2: this._createScreenCanvas(1024, 576),
@@ -15,6 +19,141 @@ export class BoothScreenDisplays {
       side: this._createScreenCanvas(768, 432)
     };
     this._lastUpdate = 0;
+    this.mode = 'video'; // 'video' | 'hybrid' | 'telemetry'
+
+    // Create looping HTMLVideoElement for the booth screens (mounted invisibly so Safari/Chrome always decode frames)
+    this.videoEl = document.createElement('video');
+    this.videoEl.id = 'booth-screen-video';
+    this.videoEl.src = './hayat-screen.mp4';
+    this.videoEl.crossOrigin = 'anonymous';
+    this.videoEl.loop = true;
+    this.videoEl.muted = false;
+    this.videoEl.volume = 0.85;
+    this.videoEl.playsInline = true;
+    this.videoEl.setAttribute('playsinline', '');
+    this.videoEl.setAttribute('webkit-playsinline', '');
+    this.videoEl.autoplay = true;
+    this.videoEl.preload = 'auto';
+    this.videoEl.style.cssText =
+      'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.001;pointer-events:none;';
+    document.body.appendChild(this.videoEl);
+
+    this.videoReady = false;
+    this._userExplicitlyMuted = false;
+
+    this.videoEl.addEventListener('canplay', () => {
+      this.videoReady = true;
+      this.tryPlayVideo();
+    });
+    this.videoEl.addEventListener('volumechange', () => {
+      this.onMuteChange?.(this.muted);
+    });
+
+    this.videoTexture = new THREE.VideoTexture(this.videoEl);
+    this.videoTexture.colorSpace = THREE.SRGBColorSpace;
+    this.videoTexture.minFilter = THREE.LinearFilter;
+    this.videoTexture.magFilter = THREE.LinearFilter;
+    this.videoTexture.generateMipmaps = false;
+
+    this.tryPlayVideo();
+    // Ensure playback starts on first pointer/key gesture if browser throttled autoplay
+    const unlock = () => {
+      if (this.videoEl.paused) {
+        this.tryPlayVideo();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+
+    this._screenMaterials = [];
+  }
+
+  get muted() {
+    return Boolean(this.videoEl?.muted);
+  }
+
+  setMuted(muted, { fromUser = true } = {}) {
+    if (!this.videoEl) return;
+    const nextMuted = Boolean(muted);
+    if (fromUser) {
+      this._userExplicitlyMuted = nextMuted;
+    }
+    this.videoEl.muted = nextMuted;
+    if (!nextMuted) {
+      this.videoEl.volume = 0.85;
+      const p = this.videoEl.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Browser blocked unmuted playback before user gesture; keep video running muted
+          this.videoEl.muted = true;
+          this.videoEl.play().catch(() => {});
+          this.onMuteChange?.(true);
+        });
+      }
+    } else if (this.videoEl.paused) {
+      this.videoEl.play().catch(() => {});
+    }
+    this.onMuteChange?.(this.muted);
+  }
+
+  toggleMute() {
+    this.setMuted(!this.muted, { fromUser: true });
+    return this.muted;
+  }
+
+  tryPlayVideo() {
+    if (!this.videoEl) return;
+    const p = this.videoEl.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        // Fallback to muted autoplay so the 3D booth screens animate immediately
+        if (!this.videoEl.muted) {
+          this.videoEl.muted = true;
+          this.onMuteChange?.(true);
+          const retry = this.videoEl.play();
+          if (retry && typeof retry.catch === 'function') {
+            retry.catch(() => {});
+          }
+        }
+      });
+    }
+  }
+
+  registerBayMaterials(bayMaterials, sideMaterial) {
+    this._screenMaterials = bayMaterials;
+    this._sideMaterial = sideMaterial;
+    this._applyModeToMaterials();
+  }
+
+  setMode(mode) {
+    this.mode = mode || 'video';
+    this._applyModeToMaterials();
+  }
+
+  _applyModeToMaterials() {
+    if (!this._screenMaterials || this._screenMaterials.length < 3) return;
+    const [m1, m2, m3] = this._screenMaterials;
+    const useVideo = this.videoReady || this.videoEl.readyState >= 2;
+
+    if (this.mode === 'video' && useVideo) {
+      m1.map = this.videoTexture;
+      m2.map = this.videoTexture;
+      m3.map = this.videoTexture;
+      if (this._sideMaterial) this._sideMaterial.map = this.videoTexture;
+    } else if (this.mode === 'hybrid' && useVideo) {
+      m1.map = this.screens.bay1.texture;
+      m2.map = this.videoTexture;
+      m3.map = this.screens.bay3.texture;
+      if (this._sideMaterial) this._sideMaterial.map = this.screens.side.texture;
+    } else {
+      m1.map = this.screens.bay1.texture;
+      m2.map = this.screens.bay2.texture;
+      m3.map = this.screens.bay3.texture;
+      if (this._sideMaterial) this._sideMaterial.map = this.screens.side.texture;
+    }
+    [m1, m2, m3, this._sideMaterial].forEach((m) => {
+      if (m) m.needsUpdate = true;
+    });
   }
 
   _createScreenCanvas(width, height) {
@@ -29,12 +168,28 @@ export class BoothScreenDisplays {
   }
 
   update(elapsed, people, meta) {
-    // Update live display canvases at ~24 fps for crisp motion + minimal CPU cost
-    if (elapsed - this._lastUpdate < 0.04) return;
+    // Switch seamlessly onto video texture as soon as first video frame decodes
+    if ((this.mode === 'video' || this.mode === 'hybrid') && this.videoEl.readyState >= 2) {
+      if (!this.videoReady) {
+        this.videoReady = true;
+        this._applyModeToMaterials();
+      } else if (this.mode === 'video' && this._screenMaterials[0]?.map !== this.videoTexture) {
+        this._applyModeToMaterials();
+      }
+      if (this.videoEl.paused) {
+        this.tryPlayVideo();
+      }
+    }
+
+    // Only redraw canvas telemetry textures when visible (saves GPU/CPU when pure video mode is active!)
+    if (this.mode === 'video' && this.videoReady) return;
+    if (elapsed - this._lastUpdate < 0.045) return;
     this._lastUpdate = elapsed;
 
     this._drawBay1Waveforms(this.screens.bay1, elapsed, people);
-    this._drawBay2Radar(this.screens.bay2, elapsed, people, meta);
+    if (this.mode === 'telemetry' || !this.videoReady) {
+      this._drawBay2Radar(this.screens.bay2, elapsed, people, meta);
+    }
     this._drawBay3Spectrum(this.screens.bay3, elapsed, people);
     this._drawSideOverview(this.screens.side, elapsed, people, meta);
 
@@ -51,7 +206,6 @@ export class BoothScreenDisplays {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle fine instrumentation grid
     ctx.strokeStyle = 'rgba(60, 232, 255, 0.065)';
     ctx.lineWidth = 1;
     const step = 48;
@@ -66,7 +220,6 @@ export class BoothScreenDisplays {
     }
     ctx.stroke();
 
-    // Subtle luminous corner ticks
     ctx.strokeStyle = 'rgba(60, 232, 255, 0.45)';
     ctx.lineWidth = 2;
     const m = 18;
@@ -79,16 +232,10 @@ export class BoothScreenDisplays {
     ctx.stroke();
   }
 
-  /**
-   * Bay 1 (Left Wall Screen):
-   * Luminous sapphire wave background (echoing the real TV visual in the venue video!)
-   * overlaid with sweeping real-time multi-subject ECG & Respiration traces.
-   */
   _drawBay1Waveforms(screen, t, people) {
     const { ctx, width: w, height: h } = screen;
     this._drawBackdrop(ctx, w, h);
 
-    // Luminous blue ribbon backdrop reminiscent of the venue TV graphic
     for (let r = 0; r < 6; r++) {
       ctx.beginPath();
       const baseY = h * 0.62 + r * 26;
@@ -105,7 +252,6 @@ export class BoothScreenDisplays {
       ctx.stroke();
     }
 
-    // Header
     ctx.fillStyle = '#eef4fa';
     ctx.font = '600 26px "Space Grotesk", sans-serif';
     ctx.fillText('Cardiorespiratory Telemetry', 42, 62);
@@ -128,11 +274,9 @@ export class BoothScreenDisplays {
       const traceLeft = 225;
       const traceW = w - traceLeft - 44;
 
-      // Subtle divider
       ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
       ctx.fillRect(40, top + 4, w - 80, rowHeight - 12);
 
-      // Subject metadata
       ctx.fillStyle = '#eef4fa';
       ctx.font = '600 20px "Space Grotesk", sans-serif';
       ctx.fillText(p.label || `Subject 0${idx + 1}`, 56, top + 34);
@@ -151,7 +295,6 @@ export class BoothScreenDisplays {
       ctx.font = '500 13px "JetBrains Mono", monospace';
       ctx.fillText('RPM', 186, top + 70);
 
-      // Respiration smooth wave (mint)
       const rrFreq = Math.max(0.08, p.respirationRate / 60);
       ctx.beginPath();
       for (let i = 0; i <= 140; i++) {
@@ -167,7 +310,6 @@ export class BoothScreenDisplays {
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      // ECG waveform (coral-crimson)
       const hrFreq = Math.max(0.4, p.heartRate / 60);
       ctx.beginPath();
       for (let i = 0; i <= 200; i++) {
@@ -183,7 +325,6 @@ export class BoothScreenDisplays {
       ctx.lineWidth = 2.8;
       ctx.stroke();
 
-      // Leading bright beam dot on ECG right tip
       const tipVal = ecgWaveformSample(t * hrFreq + idx * 0.17);
       const tipY = midY + 4 - tipVal * (rowHeight * 0.34);
       ctx.fillStyle = '#ffffff';
@@ -193,20 +334,14 @@ export class BoothScreenDisplays {
     });
   }
 
-  /**
-   * Bay 2 (Center Hero Wall Screen):
-   * Live Top-Down Spatial Booth Bio-Radar + Occupancy Hero Counter.
-   */
   _drawBay2Radar(screen, t, people, meta) {
     const { ctx, width: w, height: h } = screen;
     this._drawBackdrop(ctx, w, h);
 
-    // Left panel: large radar map
     const cx = w * 0.37;
     const cy = h * 0.53;
     const maxR = h * 0.39;
 
-    // Radar sweep gradient
     const sweepAngle = (t * 0.9) % (Math.PI * 2);
     ctx.save();
     ctx.translate(cx, cy);
@@ -220,7 +355,6 @@ export class BoothScreenDisplays {
     ctx.arc(0, 0, maxR, -0.55, 0);
     ctx.closePath();
     ctx.fill();
-
     ctx.strokeStyle = 'rgba(60, 232, 255, 0.72)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -229,7 +363,6 @@ export class BoothScreenDisplays {
     ctx.stroke();
     ctx.restore();
 
-    // Concentric range rings
     for (let i = 1; i <= 4; i++) {
       ctx.beginPath();
       ctx.arc(cx, cy, (maxR / 4) * i, 0, Math.PI * 2);
@@ -238,13 +371,6 @@ export class BoothScreenDisplays {
       ctx.stroke();
     }
 
-    // Booth table silhouettes at top of radar
-    for (let b = -1; b <= 1; b++) {
-      ctx.fillStyle = 'rgba(60, 232, 255, 0.26)';
-      ctx.fillRect(cx + b * 110 - 36, cy - maxR - 14, 72, 12);
-    }
-
-    // Plot each detected person inside the booth radar
     const mapW = maxR * 1.65;
     const mapH = maxR * 1.45;
     people.forEach((p, idx) => {
@@ -253,7 +379,6 @@ export class BoothScreenDisplays {
       const color = vitalStateColorHex(p.heartRate);
       const pulse = 1 + 0.55 * Math.sin(t * (p.heartRate / 60) * Math.PI * 2);
 
-      // Outer pulsing ring
       ctx.beginPath();
       ctx.arc(px, py, 12 + pulse * 8, 0, Math.PI * 2);
       ctx.strokeStyle = color;
@@ -262,7 +387,6 @@ export class BoothScreenDisplays {
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      // Center marker
       ctx.beginPath();
       ctx.arc(px, py, 7.5, 0, Math.PI * 2);
       ctx.fillStyle = color;
@@ -273,7 +397,6 @@ export class BoothScreenDisplays {
       ctx.fillText(`S${idx + 1} ${Math.round(p.heartRate)}/${Math.round(p.respirationRate)}`, px + 14, py + 5);
     });
 
-    // Right side: crisp architectural telemetry readout
     const rx = w * 0.67;
     ctx.fillStyle = 'rgba(60, 232, 255, 0.85)';
     ctx.font = '500 18px "JetBrains Mono", monospace';
@@ -285,38 +408,9 @@ export class BoothScreenDisplays {
 
     ctx.fillStyle = 'rgba(238, 244, 250, 0.68)';
     ctx.font = '500 22px "Space Grotesk", sans-serif';
-    ctx.fillText(people.length === 1 ? 'Active subject' : 'Active subjects', rx, 260);
-
-    const avgHr = people.length
-      ? Math.round(people.reduce((a, b) => a + b.heartRate, 0) / people.length)
-      : 0;
-    const avgRr = people.length
-      ? Math.round(people.reduce((a, b) => a + b.respirationRate, 0) / people.length)
-      : 0;
-
-    // Divider
-    ctx.fillStyle = 'rgba(60, 232, 255, 0.25)';
-    ctx.fillRect(rx, 294, 260, 1.5);
-
-    ctx.fillStyle = 'rgba(140, 156, 176, 0.9)';
-    ctx.font = '500 17px "Space Grotesk", sans-serif';
-    ctx.fillText('Mean Heart Rate', rx, 336);
-    ctx.fillStyle = '#ff6085';
-    ctx.font = '700 44px "Space Grotesk", sans-serif';
-    ctx.fillText(people.length ? `${avgHr} bpm` : '--', rx, 386);
-
-    ctx.fillStyle = 'rgba(140, 156, 176, 0.9)';
-    ctx.font = '500 17px "Space Grotesk", sans-serif';
-    ctx.fillText('Mean Respiration', rx, 444);
-    ctx.fillStyle = '#34f5c5';
-    ctx.font = '700 44px "Space Grotesk", sans-serif';
-    ctx.fillText(people.length ? `${avgRr} rpm` : '--', rx, 494);
+    ctx.fillText(people.length === 1 ? 'Active visitor' : 'Active visitors', rx, 260);
   }
 
-  /**
-   * Bay 3 (Right Wall Screen):
-   * Biometric Frequency Spectrum & Signal Integrity Bars.
-   */
   _drawBay3Spectrum(screen, t, people) {
     const { ctx, width: w, height: h } = screen;
     this._drawBackdrop(ctx, w, h);
@@ -328,7 +422,6 @@ export class BoothScreenDisplays {
     ctx.font = '500 17px "JetBrains Mono", monospace';
     ctx.fillText('60 GHz PHASE ARRAY', w - 245, 60);
 
-    // Animated spectrum bars energized by active subjects' respiration & cardiac frequencies
     const barCount = 44;
     const startX = 46;
     const areaW = w - 92;
@@ -338,23 +431,18 @@ export class BoothScreenDisplays {
     const barW = (areaW - gap * (barCount - 1)) / barCount;
 
     for (let i = 0; i < barCount; i++) {
-      const freqNorm = i / (barCount - 1); // 0.0 .. 1.0 (~0.1 Hz .. 2.8 Hz)
+      const freqNorm = i / (barCount - 1);
       let energy = 0.08 + 0.05 * Math.sin(t * 2.4 + i * 0.45);
-
       people.forEach((p, idx) => {
         const rrPeak = THREE.MathUtils.clamp((p.respirationRate / 60) / 2.6, 0.04, 0.35);
         const hrPeak = THREE.MathUtils.clamp((p.heartRate / 60) / 2.6, 0.28, 0.92);
         const rrBell = Math.exp(-Math.pow((freqNorm - rrPeak) / 0.045, 2));
         const hrBell = Math.exp(-Math.pow((freqNorm - hrPeak) / 0.048, 2));
-        const breatheMod = 0.72 + 0.28 * Math.sin(t * (p.respirationRate / 60) * Math.PI * 2 + idx);
-        const heartMod = 0.68 + 0.32 * Math.sin(t * (p.heartRate / 60) * Math.PI * 2 + idx);
-        energy += rrBell * 0.68 * breatheMod + hrBell * 0.82 * heartMod;
+        energy += rrBell * 0.65 + hrBell * 0.78 * (0.7 + 0.3 * Math.sin(t * (p.heartRate / 60) * 6.28 + idx));
       });
-
       energy = Math.min(1.0, energy);
       const bh = energy * maxBarH;
       const x = startX + i * (barW + gap);
-
       const grad = ctx.createLinearGradient(0, baseY - bh, 0, baseY);
       if (freqNorm < 0.33) {
         grad.addColorStop(0, '#34f5c5');
@@ -364,72 +452,31 @@ export class BoothScreenDisplays {
         grad.addColorStop(0.55, '#3ce8ff');
         grad.addColorStop(1, 'rgba(60, 232, 255, 0.12)');
       }
-
       ctx.fillStyle = grad;
       ctx.fillRect(x, baseY - bh, barW, bh);
     }
-
-    // Frequency axis labels
-    ctx.fillStyle = 'rgba(140, 156, 176, 0.85)';
-    ctx.font = '500 15px "JetBrains Mono", monospace';
-    ctx.fillText('0.1 Hz (Respiration Band)', 46, baseY + 34);
-    ctx.fillText('1.0 - 2.4 Hz (Cardiac Fundamental Band)', w * 0.45, baseY + 34);
-
-    // Bottom status capsules
-    const stripY = h - 102;
-    const cols = Math.max(1, Math.min(4, people.length || 1));
-    const cardW = (areaW - (cols - 1) * 14) / cols;
-
-    if (people.length === 0) {
-      ctx.fillStyle = 'rgba(60, 232, 255, 0.08)';
-      ctx.fillRect(startX, stripY, areaW, 56);
-      ctx.fillStyle = 'rgba(140, 156, 176, 0.85)';
-      ctx.font = '500 18px "Space Grotesk", sans-serif';
-      ctx.fillText('Ambient noise floor calibrated · Ready for subject lock', startX + 20, stripY + 35);
-    } else {
-      people.slice(0, 4).forEach((p, idx) => {
-        const cx = startX + idx * (cardW + 14);
-        ctx.fillStyle = 'rgba(60, 232, 255, 0.08)';
-        ctx.fillRect(cx, stripY, cardW, 60);
-        ctx.fillStyle = vitalStateColorHex(p.heartRate);
-        ctx.fillRect(cx, stripY, 4, 60);
-
-        ctx.fillStyle = '#eef4fa';
-        ctx.font = '600 16px "Space Grotesk", sans-serif';
-        ctx.fillText(p.label || `Subject 0${idx + 1}`, cx + 14, stripY + 24);
-        ctx.fillStyle = 'rgba(238, 244, 250, 0.72)';
-        ctx.font = '500 14px "JetBrains Mono", monospace';
-        ctx.fillText(`${Math.round(p.heartRate)} BPM  ${Math.round(p.respirationRate)} RPM`, cx + 14, stripY + 46);
-      });
-    }
   }
 
-  /**
-   * Left Side Station Screen: Clean Pavillion Live Summary.
-   */
   _drawSideOverview(screen, t, people, meta) {
     const { ctx, width: w, height: h } = screen;
     this._drawBackdrop(ctx, w, h);
 
     ctx.fillStyle = 'rgba(60, 232, 255, 0.82)';
     ctx.font = '500 18px "JetBrains Mono", monospace';
-    ctx.fillText('PAVILION BIO-SENSE NODE', 36, 56);
+    ctx.fillText('HAYAT PAVILION NODE', 36, 56);
 
     ctx.fillStyle = '#eef4fa';
     ctx.font = '700 44px "Space Grotesk", sans-serif';
     ctx.fillText('Contactless Vitals', 36, 118);
 
     ctx.fillStyle = 'rgba(140, 156, 176, 0.9)';
-    ctx.font = '500 20px "Space Grotesk", sans-serif';
-    ctx.fillText(`Active link: ${meta.topic}`, 36, 158);
+    ctx.font = '500 19px "Space Grotesk", sans-serif';
+    ctx.fillText(`Topic: ${meta.topic}`, 36, 156);
 
-    // Animated sine wave art across lower half
     for (let k = 0; k < 3; k++) {
       ctx.beginPath();
       for (let x = 36; x <= w - 36; x += 12) {
-        const y =
-          h * 0.68 +
-          Math.sin(x * 0.014 + t * (1.8 + k * 0.6) + k) * (24 + k * 12);
+        const y = h * 0.68 + Math.sin(x * 0.014 + t * (1.8 + k * 0.6) + k) * (24 + k * 12);
         if (x === 36) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
@@ -442,6 +489,6 @@ export class BoothScreenDisplays {
 
     ctx.fillStyle = '#eef4fa';
     ctx.font = '600 24px "Space Grotesk", sans-serif';
-    ctx.fillText(`Occupancy: ${people.length}`, 36, h - 38);
+    ctx.fillText(`Visitors: ${people.length}   Presenters: ${meta.presenterCount ?? 0}`, 36, h - 38);
   }
 }

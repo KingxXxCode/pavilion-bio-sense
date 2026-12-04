@@ -19,6 +19,9 @@ Future<void> main(List<String> args) async {
   final ok = service.publishTelemetry(
     mode: ControlMode.manual,
     cameraPreset: 'hero',
+    presenters: const [
+      BoothPresenter(id: 'pres1', label: 'Presenter 01', x: 0.5, y: 0.5),
+    ],
     subjects: const [
       BoothSubject(
         id: 'p1',

@@ -18,7 +18,7 @@ class BoothControllerViewModel extends ChangeNotifier {
       _mqttMessage = msg;
       notifyListeners();
       if (status == MqttLinkStatus.connected) {
-        publishNow(force: true);
+        publishNow(force: true, reliable: true);
       }
     };
   }
@@ -39,7 +39,7 @@ class BoothControllerViewModel extends ChangeNotifier {
   ControlMode _mode = ControlMode.manual;
   ControlMode get mode => _mode;
 
-  // Manual stage state
+  // Visitors in front of tables
   final List<BoothSubject> _manualSubjects = [
     const BoothSubject(
       id: 'p1',
@@ -72,6 +72,29 @@ class BoothControllerViewModel extends ChangeNotifier {
 
   int _nextManualId = 3;
 
+  // Presenters standing in corridor between rear screens and tables
+  final List<BoothPresenter> _presenters = [
+    const BoothPresenter(
+      id: 'pres1',
+      label: 'Presenter 01',
+      x: 0.5,
+      y: 0.5,
+    ),
+  ];
+  List<BoothPresenter> get presenters => List.unmodifiable(_presenters);
+
+  String? _selectedPresenterId = 'pres1';
+  String? get selectedPresenterId => _selectedPresenterId;
+
+  BoothPresenter? get selectedPresenter {
+    for (final p in _presenters) {
+      if (p.id == _selectedPresenterId) return p;
+    }
+    return _presenters.isNotEmpty ? _presenters.first : null;
+  }
+
+  int _nextPresenterId = 2;
+
   // Camera detection state
   List<BoothSubject> _cameraSubjects = const [];
   List<BoothSubject> get cameraSubjects => _cameraSubjects;
@@ -98,6 +121,12 @@ class BoothControllerViewModel extends ChangeNotifier {
   String _cameraPreset = 'hero';
   String get cameraPreset => _cameraPreset;
 
+  String _screenMode = 'video';
+  String get screenMode => _screenMode;
+
+  bool _videoMuted = false;
+  bool get videoMuted => _videoMuted;
+
   int _packetsSent = 0;
   int get packetsSent => _packetsSent;
 
@@ -112,7 +141,6 @@ class BoothControllerViewModel extends ChangeNotifier {
     notifyListeners();
     await _mqttService.connect(_config);
 
-    // Periodic 1.1s physiological drift + heartbeat so the 3D display stays alive
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer.periodic(
       const Duration(milliseconds: 1100),
@@ -135,13 +163,25 @@ class BoothControllerViewModel extends ChangeNotifier {
     if (_mode == nextMode) return;
     _mode = nextMode;
     notifyListeners();
-    publishNow(force: true);
+    publishNow(force: true, reliable: true);
   }
 
   void setCameraPreset(String preset) {
     _cameraPreset = preset;
     notifyListeners();
-    publishNow(force: true);
+    publishNow(force: true, reliable: true);
+  }
+
+  void setScreenMode(String mode) {
+    _screenMode = mode;
+    notifyListeners();
+    publishNow(force: true, reliable: true);
+  }
+
+  void toggleVideoMuted() {
+    _videoMuted = !_videoMuted;
+    notifyListeners();
+    publishNow(force: true, reliable: true);
   }
 
   void toggleNaturalDrift(bool value) {
@@ -150,7 +190,70 @@ class BoothControllerViewModel extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // MANUAL FLOOR MAP & VITALS CONTROLS
+  // PRESENTER CORRIDOR CONTROLS (STANDING BETWEEN SCREENS & TABLES)
+  // ---------------------------------------------------------------------------
+  void selectPresenter(String id) {
+    _selectedPresenterId = id;
+    notifyListeners();
+  }
+
+  void addPresenterAt(double x, double y) {
+    final idx = _nextPresenterId++;
+    final p = BoothPresenter(
+      id: 'pres$idx',
+      label: 'Presenter ${idx.toString().padLeft(2, '0')}',
+      x: x.clamp(0.06, 0.94),
+      y: y.clamp(0.12, 0.88),
+    );
+    _presenters.add(p);
+    _selectedPresenterId = p.id;
+    notifyListeners();
+    publishNow(force: true, reliable: true);
+  }
+
+  void addPresenterAuto() {
+    if (_presenters.length >= 6) return;
+    // Smartly place behind Bay 2 -> Bay 1 -> Bay 3 -> intermediate spots
+    const slots = [0.50, 0.18, 0.82, 0.34, 0.66, 0.08];
+    final slotX = slots[_presenters.length % slots.length];
+    addPresenterAt(slotX, 0.5);
+  }
+
+  void removeLastPresenter() {
+    if (_presenters.isEmpty) return;
+    final removed = _presenters.removeLast();
+    if (_selectedPresenterId == removed.id) {
+      _selectedPresenterId =
+          _presenters.isNotEmpty ? _presenters.last.id : null;
+    }
+    notifyListeners();
+    publishNow(force: true, reliable: true);
+  }
+
+  void removePresenter(String id) {
+    _presenters.removeWhere((p) => p.id == id);
+    if (_selectedPresenterId == id) {
+      _selectedPresenterId =
+          _presenters.isNotEmpty ? _presenters.first.id : null;
+    }
+    notifyListeners();
+    publishNow(force: true, reliable: true);
+  }
+
+  void movePresenter(String id, double x, double y) {
+    final index = _presenters.indexWhere((p) => p.id == id);
+    if (index == -1) return;
+    _presenters[index] = _presenters[index].copyWith(
+      x: x.clamp(0.05, 0.95),
+      y: y.clamp(0.10, 0.90),
+    );
+    _selectedPresenterId = id;
+    notifyListeners();
+    publishNow(force: false);
+  }
+
+  // ---------------------------------------------------------------------------
+  // VISITOR FLOOR MAP & VITALS CONTROLS
   // ---------------------------------------------------------------------------
   void selectSubject(String id) {
     _selectedSubjectId = id;
@@ -159,7 +262,7 @@ class BoothControllerViewModel extends ChangeNotifier {
 
   void addSubjectAt(double x, double y) {
     final idx = _nextManualId++;
-    final hr = 68 + _rng.nextInt(22).toDouble();
+    final hr = 68 + _rng.nextInt(24).toDouble();
     final rr = 13 + _rng.nextInt(6).toDouble();
     final subject = BoothSubject(
       id: 'p$idx',
@@ -172,12 +275,12 @@ class BoothControllerViewModel extends ChangeNotifier {
     _manualSubjects.add(subject);
     _selectedSubjectId = subject.id;
     notifyListeners();
-    publishNow(force: true);
+    publishNow(force: true, reliable: true);
   }
 
   void addRandomSubject() {
-    final x = 0.18 + _rng.nextDouble() * 0.64;
-    final y = 0.22 + _rng.nextDouble() * 0.56;
+    final x = 0.16 + _rng.nextDouble() * 0.68;
+    final y = 0.20 + _rng.nextDouble() * 0.60;
     addSubjectAt(x, y);
   }
 
@@ -190,7 +293,7 @@ class BoothControllerViewModel extends ChangeNotifier {
     );
     _selectedSubjectId = id;
     notifyListeners();
-    publishNow(force: false); // smoothly throttled during live drag
+    publishNow(force: false);
   }
 
   void updateSelectedVitals({double? heartRate, double? respirationRate}) {
@@ -213,14 +316,14 @@ class BoothControllerViewModel extends ChangeNotifier {
           _manualSubjects.isNotEmpty ? _manualSubjects.first.id : null;
     }
     notifyListeners();
-    publishNow(force: true);
+    publishNow(force: true, reliable: true);
   }
 
   void clearManualSubjects() {
     _manualSubjects.clear();
     _selectedSubjectId = null;
     notifyListeners();
-    publishNow(force: true);
+    publishNow(force: true, reliable: true);
   }
 
   void applyScenario(String scenarioId) {
@@ -322,7 +425,7 @@ class BoothControllerViewModel extends ChangeNotifier {
     _selectedSubjectId =
         _manualSubjects.isNotEmpty ? _manualSubjects.first.id : null;
     notifyListeners();
-    publishNow(force: true);
+    publishNow(force: true, reliable: true);
   }
 
   // ---------------------------------------------------------------------------
@@ -333,6 +436,7 @@ class BoothControllerViewModel extends ChangeNotifier {
     _cameraSubjects = const [];
     _detectedBoxes = const [];
     notifyListeners();
+    publishNow(force: true, reliable: true);
   }
 
   void setCameraVitalProfile(VitalProfile profile) {
@@ -344,7 +448,7 @@ class BoothControllerViewModel extends ChangeNotifier {
     _cameraBroadcastActive = !_cameraBroadcastActive;
     notifyListeners();
     if (_cameraBroadcastActive && _mode == ControlMode.camera) {
-      publishNow(force: true);
+      publishNow(force: true, reliable: true);
     }
   }
 
@@ -357,12 +461,13 @@ class BoothControllerViewModel extends ChangeNotifier {
     List<BoothSubject> subjects,
     List<DetectedBox> boxes,
   ) {
+    final countChanged = subjects.length != _cameraSubjects.length;
     _cameraSubjects = subjects;
     _detectedBoxes = boxes;
     notifyListeners();
 
     if (_mode == ControlMode.camera && _cameraBroadcastActive) {
-      publishNow(force: false);
+      publishNow(force: countChanged, reliable: countChanged);
     }
   }
 
@@ -389,17 +494,21 @@ class BoothControllerViewModel extends ChangeNotifier {
     }
   }
 
-  void publishNow({bool force = false}) {
+  void publishNow({bool force = false, bool reliable = false}) {
     final now = DateTime.now();
     if (!force && _lastPublishTime != null) {
       final elapsedMs = now.difference(_lastPublishTime!).inMilliseconds;
-      if (elapsedMs < 80) return; // Cap interactive drag stream to ~12.5 Hz
+      if (elapsedMs < 50) return; // Ultra-responsive ~20 Hz live stream
     }
 
     final ok = _mqttService.publishTelemetry(
       subjects: activeSubjects,
+      presenters: _presenters,
       mode: _mode,
       cameraPreset: _cameraPreset,
+      screenMode: _screenMode,
+      videoMuted: _videoMuted,
+      reliable: reliable,
     );
     if (ok) {
       _lastPublishTime = now;

@@ -22,6 +22,20 @@ void main() {
     expect(json['state'], 'elevated');
   });
 
+  test('BoothPresenter serializes clamped corridor coordinates', () {
+    const presenter = BoothPresenter(
+      id: 'pres1',
+      label: 'Presenter 01',
+      x: 0.51234,
+      y: 0.49876,
+    );
+    final json = presenter.toJson();
+    expect(json['id'], 'pres1');
+    expect(json['label'], 'Presenter 01');
+    expect(json['x'], 0.512);
+    expect(json['y'], 0.499);
+  });
+
   test('MqttConfig builds normalized topic and WSS URI', () {
     const cfg = MqttConfig(roomId: ' /qu-demo-2026/ ');
     expect(cfg.cleanRoomId, 'qu-demo-2026');

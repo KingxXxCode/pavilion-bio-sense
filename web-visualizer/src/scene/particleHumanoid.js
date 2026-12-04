@@ -1,17 +1,5 @@
 import * as THREE from 'three';
 
-/**
- * Generates an anatomically proportioned, high-density 3D human point-cloud geometry
- * shared across all subjects in the booth.
- *
- * Region IDs stored in attribute `aRegion`:
- *   0.0 -> Head & Neck
- *   1.0 -> Ribcage & Lungs (primary respiration expansion + mint-cyan breath glow)
- *   2.0 -> Cardiac Core (left-center chest, primary lub-dub systolic beat glow)
- *   3.0 -> Abdomen, Pelvis & Shoulders (torso contour + arterial shockwave propagation)
- *   4.0 -> Arms & Legs (natural standing posture + subtle organic idle motion)
- *   5.0 -> Bio-Aura Rising Particles (ambient holographic halo drifting upward)
- */
 let cachedHumanoidGeometry = null;
 
 function randomNormalPair() {
@@ -61,7 +49,7 @@ export function getSharedHumanoidGeometry() {
     sizes.push(size);
   };
 
-  // 1. Head (cranium + subtle jawline) & Neck (~420 pts)
+  // 1. Head & Neck
   for (let i = 0; i < 340; i++) {
     const [x, y, z] = sampleEllipsoidShell(0, 1.62, 0.01, 0.088, 0.112, 0.096, 0.92);
     const len = Math.hypot(x, y - 1.62, z - 0.01) || 1;
@@ -73,46 +61,35 @@ export function getSharedHumanoidGeometry() {
     pushPoint(x, y, z, 0.0, x / len, 0.0, z / len, 0.85);
   }
 
-  // 2. Ribcage Shell & Volumetric Dual Lungs (~1,120 pts — Region 1.0)
+  // 2. Ribcage & Dual Lungs
   for (let i = 0; i < 660; i++) {
-    // Tapered sculptural ribcage outer shell
     const t = Math.random();
     const y = THREE.MathUtils.lerp(1.13, 1.43, t);
     const widthProfile = 0.155 + 0.048 * Math.sin(t * Math.PI * 0.92);
     const depthProfile = 0.102 + 0.025 * Math.sin(t * Math.PI);
     const angle = Math.random() * Math.PI * 2;
     const r = 0.84 + 0.16 * Math.random();
-    const x = Math.cos(angle) * widthProfile * r;
-    const z = Math.sin(angle) * depthProfile * r;
-    pushPoint(x, y, z, 1.0, Math.cos(angle), 0.18, Math.sin(angle), 1.05);
+    pushPoint(Math.cos(angle) * widthProfile * r, y, Math.sin(angle) * depthProfile * r, 1.0, Math.cos(angle), 0.18, Math.sin(angle), 1.05);
   }
-  // Left & right internal luminous lung lobes (gives unmistakable breathing depth!)
   [-0.068, 0.068].forEach((lx) => {
     for (let i = 0; i < 230; i++) {
       const [x, y, z] = sampleEllipsoidShell(lx, 1.29, 0.005, 0.064, 0.118, 0.068, 0.45);
-      const dx = x - lx;
-      const dy = y - 1.29;
-      const dz = z - 0.005;
+      const dx = x - lx, dy = y - 1.29, dz = z - 0.005;
       const len = Math.hypot(dx, dy, dz) || 1;
       pushPoint(x, y, z, 1.0, dx / len, dy / len + 0.15, dz / len, 1.25);
     }
   });
 
-  // 3. Cardiac Core Cluster (~340 dense incandescent heart particles — Region 2.0)
-  // Anatomically offset slightly left-of-center inside chest (x = -0.036, y = 1.27, z = 0.038)
-  const hx = -0.036;
-  const hy = 1.275;
-  const hz = 0.038;
+  // 3. Cardiac Core Cluster
+  const hx = -0.036, hy = 1.275, hz = 0.038;
   for (let i = 0; i < 340; i++) {
     const [x, y, z] = sampleEllipsoidShell(hx, hy, hz, 0.048, 0.058, 0.046, 0.35);
-    const dx = x - hx;
-    const dy = y - hy;
-    const dz = z - hz;
+    const dx = x - hx, dy = y - hy, dz = z - hz;
     const len = Math.hypot(dx, dy, dz) || 1;
     pushPoint(x, y, z, 2.0, dx / len, dy / len, dz / len, 1.48);
   }
 
-  // 4. Shoulders, Waist & Pelvis (~660 pts — Region 3.0)
+  // 4. Shoulders, Waist & Pelvis
   for (let i = 0; i < 220; i++) {
     const [x, y, z] = sampleEllipsoidShell(0, 1.41, 0, 0.228, 0.055, 0.095, 0.9);
     const len = Math.hypot(x, y - 1.41, z) || 1;
@@ -125,71 +102,39 @@ export function getSharedHumanoidGeometry() {
     const d = THREE.MathUtils.lerp(0.105, 0.094, t);
     const angle = Math.random() * Math.PI * 2;
     const r = 0.85 + 0.15 * Math.random();
-    const x = Math.cos(angle) * w * r;
-    const z = Math.sin(angle) * d * r;
-    pushPoint(x, y, z, 3.0, Math.cos(angle), 0, Math.sin(angle), 0.92);
+    pushPoint(Math.cos(angle) * w * r, y, Math.sin(angle) * d * r, 3.0, Math.cos(angle), 0, Math.sin(angle), 0.92);
   }
 
-  // 5. Left & Right Arms (~520 pts — Region 4.0)
+  // 5. Arms
   [-1, 1].forEach((side) => {
-    // Upper arm
     for (let i = 0; i < 130; i++) {
-      const [x, y, z] = sampleTaperedLimb(
-        side * 0.215, 1.39, 0.0,
-        side * 0.245, 1.11, -0.01,
-        0.048, 0.039, 0.88
-      );
+      const [x, y, z] = sampleTaperedLimb(side * 0.215, 1.39, 0.0, side * 0.245, 1.11, -0.01, 0.048, 0.039, 0.88);
       pushPoint(x, y, z, 4.0, side * 0.8, 0, 0.2, 0.88);
     }
-    // Forearm & hand
     for (let i = 0; i < 130; i++) {
-      const [x, y, z] = sampleTaperedLimb(
-        side * 0.245, 1.11, -0.01,
-        side * 0.258, 0.80, 0.04,
-        0.038, 0.026, 0.88
-      );
+      const [x, y, z] = sampleTaperedLimb(side * 0.245, 1.11, -0.01, side * 0.258, 0.80, 0.04, 0.038, 0.026, 0.88);
       pushPoint(x, y, z, 4.0, side * 0.8, 0, 0.3, 0.84);
     }
   });
 
-  // 6. Left & Right Legs (~760 pts — Region 4.0)
+  // 6. Legs
   [-1, 1].forEach((side) => {
-    // Thigh
     for (let i = 0; i < 200; i++) {
-      const [x, y, z] = sampleTaperedLimb(
-        side * 0.095, 0.88, 0.0,
-        side * 0.105, 0.46, 0.01,
-        0.074, 0.054, 0.9
-      );
+      const [x, y, z] = sampleTaperedLimb(side * 0.095, 0.88, 0.0, side * 0.105, 0.46, 0.01, 0.074, 0.054, 0.9);
       pushPoint(x, y, z, 4.0, side * 0.5, 0, 0.5, 0.9);
     }
-    // Calf & foot
     for (let i = 0; i < 180; i++) {
-      const [x, y, z] = sampleTaperedLimb(
-        side * 0.105, 0.46, 0.01,
-        side * 0.112, 0.03, -0.005,
-        0.052, 0.038, 0.9
-      );
+      const [x, y, z] = sampleTaperedLimb(side * 0.105, 0.46, 0.01, side * 0.112, 0.03, -0.005, 0.052, 0.038, 0.9);
       pushPoint(x, y, z, 4.0, side * 0.4, 0, 0.5, 0.88);
     }
   });
 
-  // 7. Ambient Rising Bio-Aura Halo Particles (~340 pts — Region 5.0)
+  // 7. Bio-Aura Rising Halo Particles
   for (let i = 0; i < 340; i++) {
     const [gx, gz] = randomNormalPair();
     const angle = Math.atan2(gz, gx);
     const radius = 0.24 + Math.random() * 0.24;
-    const y = Math.random() * 1.82;
-    pushPoint(
-      Math.cos(angle) * radius,
-      y,
-      Math.sin(angle) * radius,
-      5.0,
-      Math.cos(angle),
-      1.0,
-      Math.sin(angle),
-      0.78
-    );
+    pushPoint(Math.cos(angle) * radius, Math.random() * 1.82, Math.sin(angle) * radius, 5.0, Math.cos(angle), 1.0, Math.sin(angle), 0.78);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -204,10 +149,13 @@ export function getSharedHumanoidGeometry() {
 }
 
 /**
- * Creates the custom GLSL shader material that animates breathing expansion,
- * cardiac lub-dub pulse waves, arterial ripple propagation, and graceful entry fade.
+ * Custom GLSL shader supporting:
+ *  - Visitors (`uIsPresenter = 0.0`): emerald-mint breathing ribcage + vivid crimson cardiac beat
+ *  - Presenters (`uIsPresenter = 1.0`): champagne-gold holographic host silhouette standing behind tables
+ *  - Dramatic vortex materialization (`uSpawnProgress` 0 -> 1) with rising holographic scan flash
+ *  - Quantum upward ember dispersion (`uDissolveProgress` 0 -> 1) when removed
  */
-export function createHumanoidShaderMaterial() {
+export function createHumanoidShaderMaterial({ isPresenter = false } = {}) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -215,12 +163,15 @@ export function createHumanoidShaderMaterial() {
     uniforms: {
       uTime: { value: 0 },
       uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-      uOpacity: { value: 0.0 },
-      uBreath: { value: 0.0 },          // Smooth respiration level [0..1]
-      uHeartPulse: { value: 0.0 },      // Biphasic cardiac lub-dub pulse [0..1]
-      uHeartWave: { value: 0.0 },       // Continuous cardiac phase [0..1) for traveling arterial wave
-      uAccentColor: { value: new THREE.Color('#28d4f5') },
-      uBreathColor: { value: new THREE.Color('#19e8b5') },
+      uOpacity: { value: 1.0 },
+      uSpawnProgress: { value: 0.0 },
+      uDissolveProgress: { value: 0.0 },
+      uIsPresenter: { value: isPresenter ? 1.0 : 0.0 },
+      uBreath: { value: 0.0 },
+      uHeartPulse: { value: 0.0 },
+      uHeartWave: { value: 0.0 },
+      uAccentColor: { value: new THREE.Color(isPresenter ? '#f6be58' : '#28d4f5') },
+      uBreathColor: { value: new THREE.Color(isPresenter ? '#ffe39c' : '#19e8b5') },
       uHeartColor: { value: new THREE.Color('#ff174e') }
     },
     vertexShader: /* glsl */ `
@@ -232,6 +183,9 @@ export function createHumanoidShaderMaterial() {
       uniform float uTime;
       uniform float uPixelRatio;
       uniform float uOpacity;
+      uniform float uSpawnProgress;
+      uniform float uDissolveProgress;
+      uniform float uIsPresenter;
       uniform float uBreath;
       uniform float uHeartPulse;
       uniform float uHeartWave;
@@ -246,80 +200,112 @@ export function createHumanoidShaderMaterial() {
         vec3 p = position;
         float sizeScale = aSize;
         vec3 col = uAccentColor;
-        float alpha = 0.72;
+        float alpha = 0.34;
 
-        // Subtle organic living posture sway
         float sway = sin(uTime * 0.9 + aSeed * 0.03) * 0.008 * smoothstep(0.0, 1.5, p.y);
         p.x += sway;
 
-        // Holographic horizontal scan sheen gliding gently up the body
-        float scanLine = exp(-pow(fract(p.y * 0.55 - uTime * 0.22) - 0.5, 2.0) * 55.0);
+        float scanLine = exp(-pow(fract(p.y * 0.55 - uTime * 0.24) - 0.5, 2.0) * 55.0);
 
-        // Distance from anatomical cardiac center for traveling arterial pulse ripple
-        vec3 heartCenter = vec3(-0.036, 1.275, 0.038);
-        float distHeart = length(p - heartCenter);
-        float rippleFront = uHeartWave * 0.85;
-        float arterialRipple = exp(-pow((distHeart - rippleFront) * 9.0, 2.0)) * (1.0 - uHeartWave) * smoothstep(0.95, 0.1, distHeart);
+        if (uIsPresenter > 0.5) {
+          // Regal champagne-gold holographic host standing behind tables
+          float subtleBreath = sin(uTime * 1.45) * 0.5 + 0.5;
+          if (aRegion > 0.5 && aRegion < 2.5) {
+            p += aDir * (subtleBreath * 0.012);
+          }
+          col = mix(uAccentColor, uBreathColor, 0.25 + scanLine * 0.55);
+          if (aRegion >= 4.5) {
+            float cycle = fract(aSeed * 0.13 + uTime * 0.16);
+            p.y = cycle * 1.85;
+            alpha = sin(cycle * 3.14159) * 0.24;
+          } else {
+            alpha = (aRegion < 0.5 ? 0.44 : 0.32) + scanLine * 0.22;
+          }
+        } else {
+          // Visitor biometric shader (crimson cardiac beat + mint-emerald respiration)
+          vec3 heartCenter = vec3(-0.036, 1.275, 0.038);
+          float distHeart = length(p - heartCenter);
+          float rippleFront = uHeartWave * 0.85;
+          float arterialRipple = exp(-pow((distHeart - rippleFront) * 9.0, 2.0)) * (1.0 - uHeartWave) * smoothstep(0.95, 0.1, distHeart);
 
-        // Region 1: Ribcage & Lungs — translucent emerald-mint breathing expansion
-        if (aRegion > 0.5 && aRegion < 1.5) {
-          float breathExpansion = uBreath * 0.046;
-          p += aDir * breathExpansion;
-          p.y += uBreath * 0.022;
-          col = mix(uAccentColor * 0.72, uBreathColor, 0.42 + 0.58 * uBreath);
-          col = mix(col, uHeartColor, arterialRipple * 0.52);
-          sizeScale *= (0.92 + uBreath * 0.34 + arterialRipple * 0.24);
-          alpha = 0.22 + 0.22 * uBreath;
-        }
-        // Region 2: Cardiac Core — vivid crimson-coral lub-dub beating heart inside chest
-        else if (aRegion >= 1.5 && aRegion < 2.5) {
-          float beatExpand = uHeartPulse * 0.028;
-          p += aDir * beatExpand;
-          p.y += uBreath * 0.014;
-          vec3 hotCore = mix(vec3(0.95, 0.06, 0.28), vec3(1.0, 0.32, 0.48), uHeartPulse * 0.65);
-          col = hotCore;
-          sizeScale *= (1.1 + uHeartPulse * 0.72);
-          alpha = 0.36 + 0.34 * uHeartPulse;
-        }
-        // Region 3: Shoulders, Waist, Pelvis
-        else if (aRegion >= 2.5 && aRegion < 3.5) {
-          float shoulderLift = smoothstep(1.2, 1.44, p.y) * uBreath * 0.018;
-          p.y += shoulderLift;
-          col = mix(uAccentColor * 0.78, uHeartColor, arterialRipple * 0.72);
-          col += vec3(0.22, 0.68, 0.92) * scanLine * 0.28;
-          sizeScale *= (0.92 + arterialRipple * 0.22);
-          alpha = 0.28 + arterialRipple * 0.32;
-        }
-        // Region 0: Head & Neck
-        else if (aRegion < 0.5) {
-          p.y += uBreath * 0.01;
-          col = mix(uAccentColor * 0.82, vec3(0.62, 0.92, 1.0), 0.22 + scanLine * 0.35);
-          col = mix(col, uHeartColor, arterialRipple * 0.32);
-          alpha = 0.38;
-        }
-        // Region 4: Limbs (Arms & Legs)
-        else if (aRegion >= 3.5 && aRegion < 4.5) {
-          float footFade = smoothstep(0.0, 0.22, p.y);
-          col = mix(uAccentColor * 0.75, vec3(0.55, 0.88, 1.0), scanLine * 0.35);
-          alpha = 0.26 + 0.22 * footFade;
-        }
-        // Region 5: Bio-Aura rising energy particles
-        else {
-          float cycle = fract(aSeed * 0.13 + uTime * (0.14 + uBreath * 0.08));
-          p.y = cycle * 1.85;
-          float angle = uTime * 0.45 + aSeed;
-          p.x += cos(angle) * 0.05;
-          p.z += sin(angle) * 0.05;
-          float env = sin(cycle * 3.14159);
-          col = mix(uBreathColor, uHeartColor, step(0.68, fract(aSeed * 3.17)) * (0.45 + 0.55 * uHeartPulse));
-          alpha = env * (0.24 + 0.2 * uBreath);
-          sizeScale *= 0.8;
+          if (aRegion > 0.5 && aRegion < 1.5) {
+            float breathExpansion = uBreath * 0.046;
+            p += aDir * breathExpansion;
+            p.y += uBreath * 0.022;
+            col = mix(uAccentColor * 0.72, uBreathColor, 0.42 + 0.58 * uBreath);
+            col = mix(col, uHeartColor, arterialRipple * 0.52);
+            sizeScale *= (0.92 + uBreath * 0.34 + arterialRipple * 0.24);
+            alpha = 0.22 + 0.22 * uBreath;
+          } else if (aRegion >= 1.5 && aRegion < 2.5) {
+            float beatExpand = uHeartPulse * 0.028;
+            p += aDir * beatExpand;
+            p.y += uBreath * 0.014;
+            col = mix(vec3(0.95, 0.06, 0.28), vec3(1.0, 0.32, 0.48), uHeartPulse * 0.65);
+            sizeScale *= (1.1 + uHeartPulse * 0.72);
+            alpha = 0.36 + 0.34 * uHeartPulse;
+          } else if (aRegion >= 2.5 && aRegion < 3.5) {
+            p.y += smoothstep(1.2, 1.44, p.y) * uBreath * 0.018;
+            col = mix(uAccentColor * 0.78, uHeartColor, arterialRipple * 0.72);
+            col += vec3(0.22, 0.68, 0.92) * scanLine * 0.28;
+            sizeScale *= (0.92 + arterialRipple * 0.22);
+            alpha = 0.28 + arterialRipple * 0.32;
+          } else if (aRegion < 0.5) {
+            p.y += uBreath * 0.01;
+            col = mix(uAccentColor * 0.82, vec3(0.62, 0.92, 1.0), 0.22 + scanLine * 0.35);
+            col = mix(col, uHeartColor, arterialRipple * 0.32);
+            alpha = 0.38;
+          } else if (aRegion >= 3.5 && aRegion < 4.5) {
+            float footFade = smoothstep(0.0, 0.22, p.y);
+            col = mix(uAccentColor * 0.75, vec3(0.55, 0.88, 1.0), scanLine * 0.35);
+            alpha = 0.26 + 0.22 * footFade;
+          } else {
+            float cycle = fract(aSeed * 0.13 + uTime * (0.14 + uBreath * 0.08));
+            p.y = cycle * 1.85;
+            float angle = uTime * 0.45 + aSeed;
+            p.x += cos(angle) * 0.05;
+            p.z += sin(angle) * 0.05;
+            col = mix(uBreathColor, uHeartColor, step(0.68, fract(aSeed * 3.17)) * (0.45 + 0.55 * uHeartPulse));
+            alpha = sin(cycle * 3.14159) * (0.24 + 0.2 * uBreath);
+            sizeScale *= 0.8;
+          }
         }
 
-        // Graceful assembly / dissolve shimmer on spawn or exit
-        float assembleOffset = (1.0 - uOpacity) * 0.45;
-        p.y += assembleOffset * (0.4 + fract(aSeed * 0.71));
-        p.xz += aDir.xz * assembleOffset * 0.28;
+        // --- COOL SPAWN EFFECT: Spiral Vortex Materialization + Rising Laser Scan Sweep ---
+        float spawnRem = 1.0 - clamp(uSpawnProgress, 0.0, 1.0);
+        if (spawnRem > 0.001) {
+          float ease = spawnRem * spawnRem;
+          float swirlAngle = ease * (5.2 + fract(aSeed * 0.37) * 2.5);
+          float c = cos(swirlAngle);
+          float s = sin(swirlAngle);
+          vec2 rotXZ = vec2(p.x * c - p.z * s, p.x * s + p.z * c);
+          float radialBurst = ease * (0.65 + fract(aSeed * 0.83) * 0.55);
+          p.xz = rotXZ + normalize(rotXZ + vec2(0.001, 0.001)) * radialBurst;
+          p.y += ease * (0.45 + fract(aSeed * 0.51) * 0.9);
+
+          // Horizontal scan beam sweeping bottom -> top as figure locks in
+          float scanFront = uSpawnProgress * 2.05;
+          float band = exp(-pow((position.y - scanFront) * 6.5, 2.0));
+          col = mix(col, vec3(0.85, 0.98, 1.0), band * 0.85 + ease * 0.35);
+          sizeScale *= (1.0 + band * 1.35 + ease * 0.65);
+          alpha *= smoothstep(0.0, 0.28, uSpawnProgress);
+        }
+
+        // --- COOL REMOVE EFFECT: Quantum Helix Upward Ember Dispersion ---
+        float diss = clamp(uDissolveProgress, 0.0, 1.0);
+        if (diss > 0.001) {
+          float dEase = diss * diss;
+          float revAngle = -dEase * (6.2 + fract(aSeed * 0.43) * 3.0);
+          float c = cos(revAngle);
+          float s = sin(revAngle);
+          vec2 rotXZ = vec2(p.x * c - p.z * s, p.x * s + p.z * c);
+          float scatter = dEase * (0.8 + fract(aSeed * 0.91) * 0.9);
+          p.xz = rotXZ + normalize(rotXZ + vec2(0.001, 0.001)) * scatter;
+          p.y += dEase * (1.25 + fract(aSeed * 0.67) * 1.15);
+
+          col = mix(col, vec3(1.0, 0.45, 0.72), dEase * 0.7);
+          sizeScale *= (1.0 + sin(diss * 3.14159) * 1.1);
+          alpha *= (1.0 - smoothstep(0.25, 1.0, diss));
+        }
 
         vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPosition;
@@ -337,12 +323,9 @@ export function createHumanoidShaderMaterial() {
         vec2 uv = gl_PointCoord - vec2(0.5);
         float d = length(uv);
         if (d > 0.5) discard;
-
-        // Crisp luminous star-point core without blowing out to solid white
         float core = exp(-d * d * 28.0);
         float halo = smoothstep(0.5, 0.0, d) * 0.42;
         float strength = clamp(core + halo, 0.0, 1.0);
-
         vec3 finalCol = mix(vColor, vec3(1.0), core * 0.18);
         gl_FragColor = vec4(finalCol, strength * vAlpha);
       }
@@ -350,9 +333,6 @@ export function createHumanoidShaderMaterial() {
   });
 }
 
-/**
- * Generates a soft glowing radial sprite texture for the internal thoracic cardiac core.
- */
 let cachedGlowTex = null;
 export function getSoftGlowTexture() {
   if (cachedGlowTex) return cachedGlowTex;
@@ -370,4 +350,49 @@ export function getSoftGlowTexture() {
   ctx.fillRect(0, 0, size, size);
   cachedGlowTex = new THREE.CanvasTexture(canvas);
   return cachedGlowTex;
+}
+
+/**
+ * Vertical holographic teleport beam cylinder flashed on person add / remove.
+ */
+export function createBeamPillarMaterial(colorHex) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uProgress: { value: 0.0 },
+      uIntensity: { value: 0.0 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uProgress;
+      uniform float uIntensity;
+      varying vec2 vUv;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        float fresnel = pow(1.0 - abs(dot(vN, vV)), 1.6);
+        float scan = exp(-pow((vUv.y - uProgress) * 9.0, 2.0));
+        float verticalFade = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
+        float a = (fresnel * 0.45 + scan * 1.15) * verticalFade * uIntensity;
+        vec3 c = mix(uColor, vec3(1.0), scan * 0.55);
+        gl_FragColor = vec4(c, clamp(a, 0.0, 0.95));
+      }
+    `
+  });
 }

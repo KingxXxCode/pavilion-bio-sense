@@ -32,9 +32,17 @@ class BrokerPreset {
   static const List<BrokerPreset> defaults = [
     BrokerPreset(
       id: 'emqx_wss',
-      name: 'EMQX Public (WSS 8084 — Recommended)',
+      name: 'EMQX Public (WSS 8084)',
       host: 'broker.emqx.io',
       port: 8084,
+      transport: MqttTransport.wss,
+      wsPath: '/mqtt',
+    ),
+    BrokerPreset(
+      id: 'mosquitto_wss',
+      name: 'Mosquitto Public (WSS 8081 — Fast)',
+      host: 'test.mosquitto.org',
+      port: 8081,
       transport: MqttTransport.wss,
       wsPath: '/mqtt',
     ),
@@ -48,7 +56,7 @@ class BrokerPreset {
     ),
     BrokerPreset(
       id: 'emqx_tcp',
-      name: 'EMQX Public (TCP 1883)',
+      name: 'EMQX Public (TCP 1883 — Native)',
       host: 'broker.emqx.io',
       port: 1883,
       transport: MqttTransport.tcp,
@@ -82,9 +90,6 @@ class MqttConfig {
       ? 'wss://$host:$port$wsPath'
       : host;
 
-  String get webVisualizerQueryUrl =>
-      '?room=$cleanRoomId&broker=${Uri.encodeComponent('wss://$host:${transport == MqttTransport.wss ? port : 8084}$wsPath')}';
-
   MqttConfig copyWith({
     String? host,
     int? port,
@@ -115,19 +120,10 @@ class BoothSubject {
 
   final String id;
   final String label;
-
-  /// Normalized floor X in [0.0..1.0] (left Bay 1 -> right Bay 3).
   final double x;
-
-  /// Normalized floor Y in [0.0..1.0] (0.0 near tables -> 1.0 open entrance).
   final double y;
-
-  /// Beats per minute (45..180).
   final double heartRate;
-
-  /// Breaths per minute (6..40).
   final double respirationRate;
-
   final double confidence;
 
   String get vitalState {
@@ -169,6 +165,47 @@ class BoothSubject {
       };
 }
 
+/// Presenter standing inside the illuminated corridor between the rear wall
+/// screens and the back of the 3 monolithic demo tables.
+class BoothPresenter {
+  const BoothPresenter({
+    required this.id,
+    required this.label,
+    required this.x,
+    this.y = 0.5,
+  });
+
+  final String id;
+  final String label;
+
+  /// Horizontal position behind Bays 1..3 in [0.0..1.0].
+  final double x;
+
+  /// Corridor depth in [0.0..1.0] (0 near screens, 1 near back of tables).
+  final double y;
+
+  BoothPresenter copyWith({
+    String? id,
+    String? label,
+    double? x,
+    double? y,
+  }) {
+    return BoothPresenter(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      x: x ?? this.x,
+      y: y ?? this.y,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'x': double.parse(x.clamp(0.05, 0.95).toStringAsFixed(3)),
+        'y': double.parse(y.clamp(0.08, 0.92).toStringAsFixed(3)),
+      };
+}
+
 class DetectedBox {
   const DetectedBox({
     required this.subjectId,
@@ -183,8 +220,6 @@ class DetectedBox {
 
   final String subjectId;
   final String label;
-
-  /// Normalized coordinates [0..1] in display space.
   final double left;
   final double top;
   final double right;
