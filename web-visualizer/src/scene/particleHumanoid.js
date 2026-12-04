@@ -386,12 +386,12 @@ export function createBeamPillarMaterial(colorHex) {
       varying vec3 vN;
       varying vec3 vV;
       void main() {
-        float fresnel = pow(1.0 - abs(dot(vN, vV)), 1.6);
-        float scan = exp(-pow((vUv.y - uProgress) * 9.0, 2.0));
-        float verticalFade = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
-        float a = (fresnel * 0.45 + scan * 1.15) * verticalFade * uIntensity;
-        vec3 c = mix(uColor, vec3(1.0), scan * 0.55);
-        gl_FragColor = vec4(c, clamp(a, 0.0, 0.95));
+        float fresnel = pow(1.0 - abs(dot(vN, vV)), 2.2);
+        float scan = exp(-pow((vUv.y - uProgress) * 18.0, 2.0));
+        float verticalFade = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+        float a = (fresnel * 0.16 + scan * 0.44) * verticalFade * uIntensity;
+        vec3 c = mix(uColor, vec3(0.85, 0.96, 1.0), scan * 0.25);
+        gl_FragColor = vec4(c, clamp(a, 0.0, 0.42));
       }
     `
   });

@@ -26,34 +26,34 @@ class SpawnShockwaveVfx {
     this.group = new THREE.Group();
     this.group.position.set(position.x, 0.02, position.z);
 
-    // Expanding/contracting floor shockwave ring
+    // Expanding/contracting floor shockwave ring (crisp translucent holographic line)
     this.ringMat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.55,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 48), this.ringMat);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.395, 64), this.ringMat);
     this.ring.rotation.x = -Math.PI / 2;
     this.group.add(this.ring);
 
-    // Vertical holographic teleport beam cylinder
+    // Vertical holographic teleport beam veil
     this.pillarMat = createBeamPillarMaterial(colorHex);
-    this.pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 2.15, 32, 1, true), this.pillarMat);
-    this.pillar.position.y = 1.075;
+    this.pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 2.05, 36, 1, true), this.pillarMat);
+    this.pillar.position.y = 1.025;
     this.group.add(this.pillar);
 
-    // Rising energy hoop
+    // Rising sleek scan hoop
     this.hoopMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: colorHex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.62,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
-    this.hoop = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.012, 10, 48), this.hoopMat);
+    this.hoop = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.006, 10, 64), this.hoopMat);
     this.hoop.rotation.x = Math.PI / 2;
     this.group.add(this.hoop);
   }
@@ -65,29 +65,29 @@ class SpawnShockwaveVfx {
 
     if (!this.reverse) {
       // Spawn: outward shockwave + bottom-to-top scan hoop
-      const ringScale = 0.5 + t * 2.85;
+      const ringScale = 0.55 + t * 2.5;
       this.ring.scale.set(ringScale, ringScale, 1);
-      this.ringMat.opacity = inv * inv * 0.9;
+      this.ringMat.opacity = inv * inv * 0.58;
 
       this.pillarMat.uniforms.uProgress.value = t;
-      this.pillarMat.uniforms.uIntensity.value = Math.sin(t * Math.PI) * 0.85;
+      this.pillarMat.uniforms.uIntensity.value = Math.sin(t * Math.PI) * 0.72;
 
-      this.hoop.position.y = t * 2.05;
-      const hs = 1.0 + Math.sin(t * Math.PI) * 0.16;
+      this.hoop.position.y = t * 1.98;
+      const hs = 1.0 + Math.sin(t * Math.PI) * 0.12;
       this.hoop.scale.set(hs, hs, 1);
-      this.hoopMat.opacity = Math.sin(t * Math.PI) * 0.85;
+      this.hoopMat.opacity = Math.sin(t * Math.PI) * 0.62;
     } else {
       // Remove: contracting snap ring + top-to-bottom dissolve flash
-      const ringScale = 2.1 * inv + 0.12;
+      const ringScale = 1.95 * inv + 0.14;
       this.ring.scale.set(ringScale, ringScale, 1);
-      this.ringMat.opacity = inv * 0.92;
+      this.ringMat.opacity = inv * 0.6;
 
       this.pillarMat.uniforms.uProgress.value = 1.0 - t;
-      this.pillarMat.uniforms.uIntensity.value = inv * 0.72;
+      this.pillarMat.uniforms.uIntensity.value = inv * 0.65;
 
-      this.hoop.position.y = (1.0 - t) * 1.9;
-      this.hoop.scale.set(inv + 0.15, inv + 0.15, 1);
-      this.hoopMat.opacity = inv * 0.78;
+      this.hoop.position.y = (1.0 - t) * 1.88;
+      this.hoop.scale.set(inv + 0.18, inv + 0.18, 1);
+      this.hoopMat.opacity = inv * 0.55;
     }
 
     return t < 1;
@@ -459,7 +459,7 @@ export class PeopleManager {
       if (!alive) {
         this._removeEntity(entity);
         this.visitors.delete(id);
-      } else if (!entity.removing || entity.opacity > 0.15) {
+      } else if (!entity.removing) {
         activeVisitors.push(entity);
       }
     }
@@ -469,7 +469,7 @@ export class PeopleManager {
       if (!alive) {
         this._removeEntity(entity);
         this.presenters.delete(id);
-      } else if (!entity.removing || entity.opacity > 0.15) {
+      } else if (!entity.removing) {
         activePresenters.push(entity);
       }
     }
