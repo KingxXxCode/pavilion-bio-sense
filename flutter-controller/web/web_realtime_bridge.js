@@ -1,9 +1,11 @@
 /**
- * Zero-MQTT, Port-443 Triple-Layer Realtime Transmitter for Flutter Web Controller.
- * Sends controller updates to the Three.js Visualizer over:
- *  1. Direct WebRTC Peer-to-Peer DataChannel (PeerJS on port 443) — <15ms latency, unlimited 20Hz dragging, live ACKs
- *  2. Firewall-proof HTTPS Port-443 Cloud Relay (ntfy.sh HTTP POST + SSE hello) — works through ANY university/mobile firewall
- *  3. Same-origin BroadcastChannel — <1ms local multi-tab testing
+ * Zero-MQTT, Port-443 Triple-Layer Realtime Transmitter for Flutter Web Controller (v4).
+ *  1. Direct WebRTC Peer-to-Peer DataChannel (PeerJS on port 443) — <15ms latency, live ACKs
+ *  2. Firewall-proof HTTPS Port-443 Cloud Relay (ntfy.sh HTTP POST + SSE ACK/Hello)
+ *  3. Same-origin BroadcastChannel (<1ms local multi-tab testing)
+ *
+ * Honest delivery status: shows amber "Waiting for Visualizer" until a live Visualizer
+ * actually confirms receipt via P2P, Local, or HTTPS-443 ACK.
  */
 (function () {
   const SENDER_ID = 'ctrl_' + Math.random().toString(36).slice(2, 10);
@@ -24,7 +26,10 @@
 
   let seq = 0;
   let ackCount = 0;
+  let lastAckVia = '';
   let lastP2pAckMs = 0;
+  let lastAnyAckMs = 0;
+  let lastInteractionTs = Date.now();
   let latestPayloadObj = null;
   let lastHttpsSentMs = 0;
   let lastHttpsHeartbeatMs = 0;
@@ -51,10 +56,12 @@
     if (p2pOpen) {
       const ackLabel = ackCount > 0 ? ` · Synced #${ackCount}` : ' · Linked';
       emitStatus('connected', `P2P Direct · ${cleanRoom}${ackLabel}`);
-    } else if (ackCount > 0) {
-      emitStatus('connected', `Synced · ${cleanRoom} (#${ackCount})`);
+    } else if (ackCount > 0 && Date.now() - lastAnyAckMs < 60000) {
+      const via = lastAckVia || 'HTTPS-443';
+      emitStatus('connected', `${via} Synced · ${cleanRoom} (#${ackCount})`);
     } else {
-      emitStatus('connected', `HTTPS-443 Live · ${cleanRoom}`);
+      // Honest amber indicator so presenter knows to open/refresh the laptop Visualizer!
+      emitStatus('connecting', `Waiting for Visualizer · ${cleanRoom}`);
     }
   }
 
@@ -112,6 +119,7 @@
       conn.on('open', () => {
         if (dataConn !== conn) return;
         p2pOpen = true;
+        lastAckVia = 'P2P Direct';
         updateStatusBanner();
         if (latestPayloadObj) {
           try {
@@ -123,10 +131,13 @@
       conn.on('data', (msg) => {
         if (msg && msg.type === 'ack') {
           lastP2pAckMs = Date.now();
+          lastAnyAckMs = lastP2pAckMs;
+          lastAckVia = 'P2P Direct';
           ackCount = Math.max(ackCount + 1, Number(msg.rxCount || 0));
           updateStatusBanner();
         } else if (msg && msg.type === 'viz_hello' && latestPayloadObj) {
           lastP2pAckMs = Date.now();
+          lastAnyAckMs = lastP2pAckMs;
           try {
             conn.send(latestPayloadObj);
           } catch (_) {}
@@ -184,7 +195,6 @@
       });
 
       peer.on('error', () => {
-        // peer-unavailable just means visualizer hasn't opened yet — retry timer handles it cleanly!
         p2pOpen = false;
         updateStatusBanner();
       });
@@ -202,7 +212,7 @@
   function startAckAndHelloListener() {
     try {
       ackEventSource = new EventSource(
-        `https://ntfy.sh/${encodeURIComponent(ntfyAckTopic)}/sse`
+        `https://ntfy.sh/${encodeURIComponent(ntfyAckTopic)}/sse?since=15s`
       );
       ackEventSource.onmessage = (ev) => {
         if (!ev.data) return;
@@ -211,11 +221,19 @@
           if (env.event !== 'message' || !env.message) return;
           const msg = JSON.parse(env.message);
           if (msg && msg.type === 'viz_hello') {
-            // Visualizer just opened or refreshed! Re-link P2P immediately & push latest snapshot over HTTPS
+            lastAnyAckMs = Date.now();
+            lastAckVia = 'HTTPS-443';
+            ackCount = Math.max(ackCount, 1);
+            updateStatusBanner();
             if (!p2pOpen) openDataChannel();
             if (latestPayloadObj) {
               scheduleHttpsPush(latestPayloadObj, true);
             }
+          } else if (msg && msg.type === 'ack') {
+            lastAnyAckMs = Date.now();
+            lastAckVia = msg.via || 'HTTPS-443';
+            ackCount = Math.max(ackCount + 1, Number(msg.rxCount || 0));
+            updateStatusBanner();
           }
         } catch (_) {}
       };
@@ -230,9 +248,13 @@
         const msg = ev.data;
         if (!msg) return;
         if (msg.type === 'ack') {
+          lastAnyAckMs = Date.now();
+          lastAckVia = 'Local Direct';
           ackCount = Math.max(ackCount + 1, Number(msg.rxCount || 0));
           updateStatusBanner();
         } else if (msg.type === 'viz_hello' && latestPayloadObj) {
+          lastAnyAckMs = Date.now();
+          lastAckVia = 'Local Direct';
           try {
             broadcastChannel.postMessage(latestPayloadObj);
           } catch (_) {}
@@ -261,7 +283,6 @@
     })
       .then((res) => {
         if (res.status === 429) {
-          // Rate-limit safeguard: back off cleanly and retry latest state
           httpsBackoffUntilMs = Date.now() + 3000;
           if (!pendingHttpsPayload) pendingHttpsPayload = latestPayloadObj;
           if (!httpsFlushTimer) {
@@ -297,13 +318,13 @@
     broadcastName = `pbs_v3_local_${cleanRoom}`;
     onStatusCb = statusCb || onStatusCb;
     ackCount = 0;
+    lastAckVia = '';
+    lastAnyAckMs = 0;
 
-    emitStatus('connecting', `Linking · ${cleanRoom}...`);
+    emitStatus('connecting', `Waiting for Visualizer · ${cleanRoom}`);
     startLocalBroadcast();
     startAckAndHelloListener();
     startPeerClient();
-    // HTTPS-443 relay is ready immediately (stateless POST over port 443!)
-    updateStatusBanner();
   }
 
   function publish(payloadJsonText, important, isHeartbeat) {
@@ -314,13 +335,19 @@
       return false;
     }
 
+    const now = Date.now();
+    if (!isHeartbeat) {
+      lastInteractionTs = now;
+    }
+
     seq += 1;
     obj.senderId = SENDER_ID;
     obj.seq = seq;
+    obj.isHeartbeat = Boolean(isHeartbeat);
+    obj.interactionTs = lastInteractionTs;
     latestPayloadObj = obj;
 
     let sentAnywhere = false;
-    const now = Date.now();
 
     // 1. Same-origin BroadcastChannel (<1ms local multi-tab)
     if (broadcastChannel) {
@@ -341,11 +368,10 @@
       }
     }
 
-    // 3. Firewall-proof HTTPS Port-443 Relay (used whenever P2P isn't open/ACKed, or on initial snapshot)
-    const p2pHealthy = p2pOpen && (lastP2pAckMs > 0 && now - lastP2pAckMs < 4500);
+    // 3. Firewall-proof HTTPS Port-443 Relay (used whenever P2P isn't healthy OR on initial snapshot)
+    const p2pHealthy = p2pOpen && lastP2pAckMs > 0 && now - lastP2pAckMs < 4500;
     if (!p2pHealthy || seq <= 2) {
       if (isHeartbeat) {
-        // Keep HTTPS idle heartbeats gentle (every 15s) to stay well within free limits all day
         if (now - lastHttpsHeartbeatMs >= 15000 || seq <= 2) {
           lastHttpsHeartbeatMs = now;
           scheduleHttpsPush(obj, false);
@@ -370,7 +396,8 @@
       ntfyTopic,
       p2pOpen,
       seq,
-      ackCount
+      ackCount,
+      lastAckVia
     })
   };
 })();

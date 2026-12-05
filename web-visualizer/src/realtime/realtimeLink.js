@@ -1,6 +1,6 @@
 import { Peer } from 'peerjs';
 
-const STORAGE_KEY_ROOM = 'booth_vitals_room_id';
+const STORAGE_KEY_ROOM = 'booth_vitals_explicit_room_v4';
 export const DEFAULT_ROOM_ID = 'qu-pavilion-2026';
 
 export function sanitizeRoomId(raw) {
@@ -27,12 +27,20 @@ export function buildChannelNames(roomId) {
 export function loadSavedRoomConfig() {
   const params = new URLSearchParams(window.location.search);
   const urlRoom = params.get('room');
-  const roomId = sanitizeRoomId(urlRoom || localStorage.getItem(STORAGE_KEY_ROOM) || DEFAULT_ROOM_ID);
+  // Root URL always defaults cleanly to qu-pavilion-2026 unless explicitly saved via Apply Room
+  const roomId = sanitizeRoomId(
+    urlRoom || localStorage.getItem(STORAGE_KEY_ROOM) || DEFAULT_ROOM_ID
+  );
   return buildChannelNames(roomId);
 }
 
-export function saveRoomId(roomId) {
-  localStorage.setItem(STORAGE_KEY_ROOM, sanitizeRoomId(roomId));
+export function saveExplicitRoomId(roomId) {
+  const clean = sanitizeRoomId(roomId);
+  if (clean === DEFAULT_ROOM_ID) {
+    localStorage.removeItem(STORAGE_KEY_ROOM);
+  } else {
+    localStorage.setItem(STORAGE_KEY_ROOM, clean);
+  }
 }
 
 function parseTelemetryObject(parsed) {
@@ -64,6 +72,8 @@ function parseTelemetryObject(parsed) {
   return {
     senderId: String(parsed.senderId || 'anon'),
     seq: Number(parsed.seq || 0),
+    isHeartbeat: Boolean(parsed.isHeartbeat),
+    interactionTs: Number(parsed.interactionTs || parsed.timestamp || 0),
     timestamp: Number(parsed.timestamp || Date.now()),
     mode: parsed.mode || 'manual',
     cameraPreset: parsed.cameraPreset || null,
@@ -76,10 +86,13 @@ function parseTelemetryObject(parsed) {
 }
 
 /**
- * Zero-MQTT, Port-443 Triple-Layer Realtime Receiver:
+ * Zero-MQTT, Port-443 Quad-Layer Realtime Receiver (v4):
  *  1. Direct WebRTC Peer-to-Peer DataChannel via PeerJS (port 443 signaling, <15ms direct P2P)
- *  2. Firewall-proof HTTPS Port-443 SSE Cloud Relay via ntfy.sh (works through any HTTP/443 proxy)
- *  3. Same-origin BroadcastChannel (<1ms local multi-tab testing)
+ *  2. Firewall-proof HTTPS Port-443 SSE Stream via ntfy.sh
+ *  3. Automatic HTTPS Port-443 Polling safety net (recovers if a proxy buffers SSE or tab sleeps)
+ *  4. Same-origin BroadcastChannel (<1ms local multi-tab testing)
+ *
+ * Also prevents idle background controller tabs from overwriting the active controller.
  */
 export class BoothRealtimeReceiver {
   constructor({ onStatus, onTelemetry }) {
@@ -94,6 +107,7 @@ export class BoothRealtimeReceiver {
     this.eventSource = null;
     this.broadcastChannel = null;
     this.reconnectTimer = null;
+    this.pollTimer = null;
 
     this.receivedCount = 0;
     this.activeTransport = 'Standby';
@@ -101,9 +115,13 @@ export class BoothRealtimeReceiver {
     this.httpsState = 'connecting';
     this.localState = 'idle';
 
-    // Deduplicate across P2P + HTTPS + Local channels using (senderId -> highest seq)
+    // Deduplication & active-controller ownership (prevents stale tabs fighting active phone)
     this._lastSeqBySender = new Map();
     this._lastTsBySender = new Map();
+    this._activeSenderId = null;
+    this._activeInteractionTs = 0;
+    this._lastSseMsgMs = 0;
+    this._lastHttpsAckSentMs = 0;
     this._disposed = false;
   }
 
@@ -121,15 +139,19 @@ export class BoothRealtimeReceiver {
     };
   }
 
-  connect(roomId) {
+  connect(roomId, { persist = false } = {}) {
     this.disconnect();
     this._disposed = false;
     this.channels = buildChannelNames(roomId);
     this.roomId = this.channels.roomId;
-    saveRoomId(this.roomId);
+    if (persist) {
+      saveExplicitRoomId(this.roomId);
+    }
 
     this._lastSeqBySender.clear();
     this._lastTsBySender.clear();
+    this._activeSenderId = null;
+    this._activeInteractionTs = 0;
     this.p2pState = 'connecting';
     this.httpsState = 'connecting';
     this.localState = 'ready';
@@ -137,6 +159,7 @@ export class BoothRealtimeReceiver {
     this._emitSummaryStatus();
     this._startLocalBroadcast();
     this._startHttpsRelay();
+    this._startHttpsPollSafetyNet();
     this._startPeerHost();
   }
 
@@ -163,11 +186,30 @@ export class BoothRealtimeReceiver {
           } catch (_) {}
         }
       };
-      // Announce visualizer is online to any controller tab in same browser
       this.broadcastChannel.postMessage({ type: 'viz_hello', room: this.roomId });
     } catch (_) {
       this.localState = 'unavailable';
     }
+  }
+
+  _sendHttpsAckOrHello(type, seq = 0) {
+    const now = Date.now();
+    if (type === 'ack' && now - this._lastHttpsAckSentMs < 4500) return;
+    this._lastHttpsAckSentMs = now;
+
+    fetch(`https://ntfy.sh/${encodeURIComponent(this.channels.ntfyAckTopic)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        type,
+        room: this.roomId,
+        peerHostId: this.channels.peerHostId,
+        seq,
+        rxCount: this.receivedCount,
+        via: 'HTTPS-443',
+        ts: now
+      })
+    }).catch(() => {});
   }
 
   _startHttpsRelay() {
@@ -184,8 +226,12 @@ export class BoothRealtimeReceiver {
         try {
           const envelope = JSON.parse(ev.data);
           if (envelope.event !== 'message' || !envelope.message) return;
+          this._lastSseMsgMs = Date.now();
           const payload = JSON.parse(envelope.message);
-          this._handleRawPacket(payload, 'HTTPS-443');
+          const accepted = this._handleRawPacket(payload, 'HTTPS-443');
+          if (accepted) {
+            this._sendHttpsAckOrHello('ack', accepted.seq);
+          }
         } catch (_) {}
       };
       this.eventSource.onerror = () => {
@@ -197,16 +243,40 @@ export class BoothRealtimeReceiver {
       this.httpsState = 'error';
     }
 
-    // Send one lightweight hello beacon so any already-open phone controller immediately re-links P2P & pushes state
-    fetch(`https://ntfy.sh/${encodeURIComponent(this.channels.ntfyAckTopic)}`, {
-      method: 'POST',
-      body: JSON.stringify({
-        type: 'viz_hello',
-        room: this.roomId,
-        peerHostId: this.channels.peerHostId,
-        ts: Date.now()
-      })
-    }).catch(() => {});
+    // Announce visualizer boot so any open phone immediately re-links P2P & pushes state
+    this._sendHttpsAckOrHello('viz_hello', 0);
+  }
+
+  _startHttpsPollSafetyNet() {
+    // Only polls if WebRTC P2P is NOT active AND SSE hasn't delivered in the last 3s
+    this.pollTimer = setInterval(async () => {
+      if (this._disposed || this.conns.size > 0) return;
+      if (Date.now() - this._lastSseMsgMs < 3200) return;
+      try {
+        const res = await fetch(
+          `https://ntfy.sh/${encodeURIComponent(this.channels.ntfyTopic)}/json?poll=1&since=8s`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const text = await res.text();
+        if (!text.trim()) return;
+        const lines = text.trim().split('\n');
+        let lastAccepted = null;
+        for (const line of lines) {
+          try {
+            const env = JSON.parse(line);
+            if (env.event !== 'message' || !env.message) continue;
+            const payload = JSON.parse(env.message);
+            const acc = this._handleRawPacket(payload, 'HTTPS-443');
+            if (acc) lastAccepted = acc;
+          } catch (_) {}
+        }
+        if (lastAccepted) {
+          this.httpsState = 'ready';
+          this._sendHttpsAckOrHello('ack', lastAccepted.seq);
+        }
+      } catch (_) {}
+    }, 3500);
   }
 
   _startPeerHost() {
@@ -255,12 +325,7 @@ export class BoothRealtimeReceiver {
       peer.on('error', (err) => {
         if (this._disposed || this.peer !== peer) return;
         const type = err?.type || '';
-        if (type === 'unavailable-id') {
-          // Another visualizer tab owns this peer ID; HTTPS-443 & BroadcastChannel still deliver everything!
-          this.p2pState = 'secondary';
-        } else {
-          this.p2pState = 'fallback';
-        }
+        this.p2pState = type === 'unavailable-id' ? 'secondary' : 'fallback';
         this._emitSummaryStatus();
       });
     } catch (_) {
@@ -316,7 +381,7 @@ export class BoothRealtimeReceiver {
     const parsed = parseTelemetryObject(rawObj);
     if (!parsed) return null;
 
-    // Deduplicate across P2P / HTTPS / Local channels
+    // 1. Deduplicate identical or out-of-order packets from the same sender
     const prevSeq = this._lastSeqBySender.get(parsed.senderId) ?? -1;
     const prevTs = this._lastTsBySender.get(parsed.senderId) ?? 0;
     if (parsed.seq > 0) {
@@ -327,6 +392,25 @@ export class BoothRealtimeReceiver {
     }
     this._lastTsBySender.set(parsed.senderId, parsed.timestamp);
 
+    // 2. Prevent idle background controller tabs from overwriting an actively used phone!
+    const now = Date.now();
+    if (
+      parsed.isHeartbeat &&
+      this._activeSenderId &&
+      parsed.senderId !== this._activeSenderId &&
+      now - this._activeInteractionTs < 45000
+    ) {
+      return null;
+    }
+
+    if (!parsed.isHeartbeat || !this._activeSenderId) {
+      this._activeSenderId = parsed.senderId;
+      this._activeInteractionTs = now;
+    } else if (parsed.senderId === this._activeSenderId) {
+      // Keep active ownership alive while the active sender is still ticking
+      this._activeInteractionTs = Math.max(this._activeInteractionTs, now - 10000);
+    }
+
     this.receivedCount++;
     this.activeTransport = transportName;
     this.onTelemetry?.(parsed, this.receivedCount, transportName);
@@ -336,26 +420,20 @@ export class BoothRealtimeReceiver {
 
   _emitSummaryStatus() {
     let state = 'connecting';
-    let label = `Connecting · ${this.roomId}`;
+    let label = `Linking v4 · ${this.roomId}`;
 
     if (this.conns.size > 0) {
       state = 'connected';
       label =
         this.receivedCount > 0
           ? `P2P Direct · ${this.roomId} (RX #${this.receivedCount})`
-          : `P2P Direct Linked · ${this.roomId}`;
+          : `P2P Linked · ${this.roomId}`;
     } else if (this.receivedCount > 0) {
       state = 'connected';
       label = `${this.activeTransport} · ${this.roomId} (RX #${this.receivedCount})`;
     } else if (this.p2pState === 'listening' || this.httpsState === 'ready') {
       state = 'connected';
-      const readyVia =
-        this.p2pState === 'listening' && this.httpsState === 'ready'
-          ? 'P2P + HTTPS ready'
-          : this.httpsState === 'ready'
-            ? 'HTTPS-443 ready'
-            : 'P2P ready';
-      label = `${readyVia} · ${this.roomId}`;
+      label = `v4 Ready · ${this.roomId}`;
     }
 
     this.onStatus?.(state, label, this.getChannelStates());
@@ -365,6 +443,8 @@ export class BoothRealtimeReceiver {
     this._disposed = true;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
+    clearInterval(this.pollTimer);
+    this.pollTimer = null;
 
     for (const c of this.conns) {
       try {

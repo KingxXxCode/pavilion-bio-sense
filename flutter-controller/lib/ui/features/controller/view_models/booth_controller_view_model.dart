@@ -144,6 +144,7 @@ class BoothControllerViewModel extends ChangeNotifier {
     _config = await _configRepository.load();
     notifyListeners();
     await _mqttService.connect(_config);
+    publishNow(force: true, reliable: true);
 
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer.periodic(

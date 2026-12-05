@@ -190,6 +190,7 @@ let lastRemoteVideoMuted = null;
 function buildControllerUrl(room) {
   const url = new URL('./controller/', window.location.href);
   url.searchParams.set('room', sanitizeRoomId(room));
+  url.searchParams.set('v', '4');
   return url.toString();
 }
 
@@ -352,7 +353,7 @@ document.getElementById('btn-reconnect').addEventListener('click', () => {
   liveStreamActive = false;
   const nextRoom = sanitizeRoomId(roomInput.value);
   roomInput.value = nextRoom;
-  realtimeLink.connect(nextRoom);
+  realtimeLink.connect(nextRoom, { persist: true });
   renderPairQr(nextRoom);
   updateDemoButtonUi();
 });

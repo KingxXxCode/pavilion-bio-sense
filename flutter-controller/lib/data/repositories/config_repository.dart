@@ -7,7 +7,7 @@ class ConfigRepository {
   static const _kPort = 'mqtt_port';
   static const _kTransport = 'mqtt_transport';
   static const _kWsPath = 'mqtt_ws_path';
-  static const _kRoomId = 'mqtt_room_id';
+  static const _kRoomId = 'realtime_explicit_room_v4';
 
   Future<MqttConfig> load() async {
     final prefs = await SharedPreferences.getInstance();
