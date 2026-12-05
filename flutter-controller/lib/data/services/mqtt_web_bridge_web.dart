@@ -2,17 +2,12 @@ import 'dart:js_interop';
 
 import '../../domain/models/booth_models.dart';
 
-@JS('PavilionWebMqtt')
-external _PavilionWebMqttJs? get _bridge;
+@JS('PavilionRealtime')
+external _PavilionRealtimeJs? get _bridge;
 
-extension type _PavilionWebMqttJs._(JSObject _) implements JSObject {
-  external void connect(
-    String brokerUrl,
-    String topic,
-    String roomLabel,
-    JSFunction onStatus,
-  );
-  external bool publish(String topic, String payload, bool qos1);
+extension type _PavilionRealtimeJs._(JSObject _) implements JSObject {
+  external void connect(String roomId, JSFunction onStatus);
+  external bool publish(String payload, bool important, bool isHeartbeat);
   external void disconnect();
 }
 
@@ -24,12 +19,8 @@ Future<void> connect({
 }) async {
   final api = _bridge;
   if (api == null) return;
-  final wsPort = config.transport == MqttTransport.wss ? config.port : 8084;
-  final wsUrl = 'wss://${config.host}:$wsPort${config.wsPath}';
 
   api.connect(
-    wsUrl,
-    config.topic,
     config.cleanRoomId,
     ((JSString stateJs, JSString msgJs) {
       final state = stateJs.toDart;
@@ -52,13 +43,13 @@ Future<void> connect({
 }
 
 bool publish({
-  required String topic,
   required String payload,
-  required bool qos1,
+  required bool important,
+  required bool isHeartbeat,
 }) {
   final api = _bridge;
   if (api == null) return false;
-  return api.publish(topic, payload, qos1);
+  return api.publish(payload, important, isHeartbeat);
 }
 
 void disconnect() {

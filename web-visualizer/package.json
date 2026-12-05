@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "mqtt": "^5.10.4",
+    "peerjs": "^1.5.5",
+    "qrcode": "^1.5.4",
     "three": "^0.175.0"
   },
   "devDependencies": {

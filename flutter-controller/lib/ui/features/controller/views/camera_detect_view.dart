@@ -232,7 +232,7 @@ class _CameraDetectViewState extends State<CameraDetectView> {
                           size: 18,
                         ),
                         label: Text(
-                          vm.cameraBroadcastActive ? 'Live MQTT' : 'Paused',
+                          vm.cameraBroadcastActive ? 'Live Sync' : 'Paused',
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),

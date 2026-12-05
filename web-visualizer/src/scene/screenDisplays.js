@@ -400,7 +400,7 @@ export class BoothScreenDisplays {
     const rx = w * 0.67;
     ctx.fillStyle = 'rgba(60, 232, 255, 0.85)';
     ctx.font = '500 18px "JetBrains Mono", monospace';
-    ctx.fillText(meta.live ? 'MQTT STREAM LIVE' : 'STANDBY SIMULATION', rx, 95);
+    ctx.fillText(meta.live ? 'LIVE TELEMETRY STREAM' : 'STANDBY SIMULATION', rx, 95);
 
     ctx.fillStyle = '#eef4fa';
     ctx.font = '700 116px "Space Grotesk", sans-serif';

@@ -14,10 +14,14 @@ class BoothControllerViewModel extends ChangeNotifier {
   })  : _configRepository = configRepository,
         _mqttService = mqttService {
     _mqttService.onStatusChanged = (status, msg) {
+      final wasConnected = _mqttStatus == MqttLinkStatus.connected;
+      final switchedToP2p =
+          !_mqttMessage.startsWith('P2P Direct') && msg.startsWith('P2P Direct');
       _mqttStatus = status;
       _mqttMessage = msg;
       notifyListeners();
-      if (status == MqttLinkStatus.connected) {
+      if ((!wasConnected && status == MqttLinkStatus.connected) ||
+          switchedToP2p) {
         publishNow(force: true, reliable: true);
       }
     };
@@ -488,13 +492,24 @@ class BoothControllerViewModel extends ChangeNotifier {
         }
         notifyListeners();
       }
-      publishNow(force: true);
+      publishNow(force: true, isHeartbeat: true);
     } else if (_cameraBroadcastActive) {
-      publishNow(force: true);
+      publishNow(force: true, isHeartbeat: true);
     }
   }
 
-  void publishNow({bool force = false, bool reliable = false}) {
+  /// Flushes the final coordinates / vitals immediately when the user lifts
+  /// their finger from the floor map or sliders (ensures exact final sync even
+  /// over HTTPS-443 fallback).
+  void flushLiveState() {
+    publishNow(force: true, reliable: true);
+  }
+
+  void publishNow({
+    bool force = false,
+    bool reliable = false,
+    bool isHeartbeat = false,
+  }) {
     final now = DateTime.now();
     if (!force && _lastPublishTime != null) {
       final elapsedMs = now.difference(_lastPublishTime!).inMilliseconds;
@@ -509,6 +524,7 @@ class BoothControllerViewModel extends ChangeNotifier {
       screenMode: _screenMode,
       videoMuted: _videoMuted,
       reliable: reliable,
+      isHeartbeat: isHeartbeat,
     );
     if (ok) {
       _lastPublishTime = now;

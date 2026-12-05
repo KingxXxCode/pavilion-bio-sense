@@ -97,12 +97,12 @@ class ControllerShellScreen extends StatelessWidget {
             actions: [
               if (viewModel.mqttStatus != MqttLinkStatus.connected)
                 IconButton(
-                  tooltip: 'Reconnect MQTT',
+                  tooltip: 'Reconnect Link',
                   icon: const Icon(Icons.refresh_rounded, color: AppColors.cyan),
                   onPressed: viewModel.reconnect,
                 ),
               IconButton(
-                tooltip: 'MQTT & Room Settings',
+                tooltip: 'Sync & Room Settings',
                 icon: const Icon(Icons.tune_rounded),
                 onPressed: () => _openSettings(context),
               ),

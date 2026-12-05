@@ -11,8 +11,8 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-DXOyiFtI.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-YS5Epg7Q.css">
+    <script type="module" crossorigin src="./assets/index-Bud7Azab.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CpptGRMV.css">
   </head>
   <body>
     <div id="canvas-root"></div>
@@ -35,6 +35,15 @@
 
     <!-- Minimal top-right controls toggle & fullscreen -->
     <div id="hud-top-right" class="hud-element">
+      <button id="btn-pair-phone" class="hud-pill pair-pill" title="Pair Phone Controller via QR Code (P)">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7"></rect>
+          <rect x="14" y="3" width="7" height="7"></rect>
+          <rect x="3" y="14" width="7" height="7"></rect>
+          <path d="M14 14h3v3h-3zM20 14h1v3h-1zM14 20h7"></path>
+        </svg>
+        <span>Pair Phone</span>
+      </button>
       <button id="btn-video-mute" class="hud-pill mute-pill" title="Mute / Unmute Background Video (M)" aria-pressed="false">
         <svg id="icon-sound-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -90,35 +99,54 @@
     <!-- Cinema Mode floating restore button (hidden unless HUD is hidden) -->
     <button id="btn-restore-hud" class="restore-hud-btn" title="Show HUD (H)">Show HUD</button>
 
-    <!-- Slide-over MQTT & Visual Settings Drawer -->
+    <!-- Pair Phone QR Code Modal (Direct WebRTC P2P + HTTPS-443 Relay) -->
+    <div id="pair-modal" class="pair-modal" aria-hidden="true">
+      <div class="pair-modal-card">
+        <div class="drawer-header">
+          <h2>Pair Phone Controller</h2>
+          <button id="btn-close-pair" class="hud-icon-btn" title="Close">✕</button>
+        </div>
+        <div class="pair-modal-body">
+          <div class="qr-frame">
+            <canvas id="pair-qr-canvas" width="216" height="216"></canvas>
+          </div>
+          <p class="pair-subtitle">
+            Scan with your phone camera to control visitors, presenters, vitals, and camera AI in real time — no MQTT ports required.
+          </p>
+          <div class="channel-status-grid">
+            <div class="chan-pill"><span>WebRTC P2P</span><strong id="status-p2p">Connecting</strong></div>
+            <div class="chan-pill"><span>HTTPS-443</span><strong id="status-https">Connecting</strong></div>
+            <div class="chan-pill"><span>Room</span><strong id="status-room">qu-pavilion-2026</strong></div>
+          </div>
+          <div class="pair-url-box">
+            <code id="pair-url-text"></code>
+          </div>
+          <div class="drawer-actions">
+            <button id="btn-pair-copy" class="btn-primary">Copy Controller URL</button>
+            <button id="btn-pair-open" class="btn-secondary">Open in New Tab</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide-over Realtime Sync & Visual Settings Drawer -->
     <aside id="settings-drawer" class="settings-drawer" aria-hidden="true">
       <div class="drawer-header">
-        <h2>Telemetry Link</h2>
+        <h2>Realtime Sync Link</h2>
         <button id="btn-close-settings" class="hud-icon-btn" title="Close">✕</button>
       </div>
 
       <div class="drawer-body">
         <div class="field-group">
-          <label for="input-broker">Public MQTT Broker (WSS)</label>
-          <select id="select-broker-preset">
-            <option value="wss://broker.emqx.io:8084/mqtt">EMQX Public (wss://broker.emqx.io:8084/mqtt)</option>
-            <option value="wss://test.mosquitto.org:8081/mqtt">Mosquitto Public (wss://test.mosquitto.org:8081/mqtt)</option>
-            <option value="wss://broker.hivemq.com:8884/mqtt">HiveMQ Public (wss://broker.hivemq.com:8884/mqtt)</option>
-            <option value="custom">Custom WebSocket URL</option>
-          </select>
-          <input id="input-broker" type="text" value="wss://broker.emqx.io:8084/mqtt" />
-        </div>
-
-        <div class="field-group">
           <label for="input-room">Room Channel ID</label>
           <input id="input-room" type="text" value="qu-pavilion-2026" />
           <div class="field-hint">
-            Topic: <code id="computed-topic">booth/vitals/live/qu-pavilion-2026</code>
+            Transports: <code id="computed-topic">WebRTC P2P + HTTPS-443 + Local</code>
           </div>
         </div>
 
         <div class="drawer-actions">
-          <button id="btn-reconnect" class="btn-primary">Connect Broker</button>
+          <button id="btn-reconnect" class="btn-primary">Apply Room</button>
           <button id="btn-copy-link" class="btn-secondary">Copy Controller URL</button>
         </div>
 
@@ -165,8 +193,9 @@
 
         <div class="meta-box">
           <div class="meta-row"><span>Mode</span><strong id="meta-mode">Standby</strong></div>
+          <div class="meta-row"><span>Transport</span><strong id="meta-transport">P2P + HTTPS-443</strong></div>
           <div class="meta-row"><span>Last packet</span><strong id="meta-last-msg">—</strong></div>
-          <div class="meta-row"><span>Shortcuts</span><strong>M Mute / H Cinema / F Full / 1-5</strong></div>
+          <div class="meta-row"><span>Shortcuts</span><strong>P Pair / M Mute / H Cinema / F Full</strong></div>
         </div>
       </div>
     </aside>

@@ -393,6 +393,121 @@ body.hud-hidden #hud-bottom {
   color: var(--amber);
 }
 
+.pair-pill {
+  gap: 7px;
+  border-color: rgba(52, 245, 197, 0.36);
+  color: #d7fff3;
+}
+
+.pair-pill svg {
+  color: var(--mint);
+  flex-shrink: 0;
+}
+
+.pair-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 7, 12, 0.72);
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.pair-modal.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pair-modal-card {
+  width: 390px;
+  max-width: 94vw;
+  background: rgba(10, 14, 22, 0.96);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.pair-modal-body {
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.qr-frame {
+  align-self: center;
+  padding: 12px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 0 28px rgba(60, 232, 255, 0.22);
+}
+
+.qr-frame canvas {
+  display: block;
+}
+
+.pair-subtitle {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--slate);
+  text-align: center;
+}
+
+.channel-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.chan-pill {
+  padding: 8px 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.chan-pill span {
+  font-size: 10px;
+  color: var(--slate);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.chan-pill strong {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pair-url-box {
+  padding: 9px 11px;
+  background: #070b12;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  overflow-x: auto;
+}
+
+.pair-url-box code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
 .hud-icon-btn {
   display: inline-flex;
   align-items: center;

@@ -6,7 +6,7 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="description" content="Pavilion Bio-Sense Presenter Controller — Live Booth Map, Camera AI Detection & MQTT Telemetry.">
+  <meta name="description" content="Pavilion Bio-Sense Presenter Controller — Direct WebRTC P2P + HTTPS-443 Realtime Booth Sync & Camera AI.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -27,8 +27,31 @@
       overscroll-behavior: none;
     }
   </style>
-  <script src="mqtt.min.js"></script>
-  <script src="web_mqtt_bridge.js"></script>
+  <!-- Clear any legacy Flutter PWA service worker caches so phones always load fresh realtime builds -->
+  <script>
+    (function () {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          if (regs && regs.length > 0) {
+            Promise.all(regs.map(function (r) { return r.unregister(); })).then(function () {
+              if (window.caches && caches.keys) {
+                caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                }).finally(function () {
+                  if (!sessionStorage.getItem('pbs_sw_cleared_v3')) {
+                    sessionStorage.setItem('pbs_sw_cleared_v3', '1');
+                    window.location.reload();
+                  }
+                });
+              }
+            });
+          }
+        }).catch(function () {});
+      }
+    })();
+  </script>
+  <script src="peerjs.min.js"></script>
+  <script src="web_realtime_bridge.js"></script>
   <script src="web_person_detector.js" defer></script>
 </head>
 <body>

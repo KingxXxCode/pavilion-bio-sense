@@ -80,6 +80,9 @@ class _ManualControlViewState extends State<ManualControlView> {
                 if (_draggingMapToken != active) {
                   setState(() => _draggingMapToken = active);
                 }
+                if (!active) {
+                  vm.flushLiveState();
+                }
               },
             ),
           ),
@@ -177,6 +180,7 @@ class _ManualControlViewState extends State<ManualControlView> {
                           v,
                           vm.selectedPresenter!.y,
                         ),
+                        onChangeEnd: (_) => vm.flushLiveState(),
                       ),
                     ),
                   ],
@@ -273,6 +277,7 @@ class _ManualControlViewState extends State<ManualControlView> {
                         max: 175,
                         onChanged: (v) =>
                             vm.updateSelectedVitals(heartRate: v),
+                        onChangeEnd: (_) => vm.flushLiveState(),
                       ),
                     ),
 
@@ -312,6 +317,7 @@ class _ManualControlViewState extends State<ManualControlView> {
                         max: 38,
                         onChanged: (v) =>
                             vm.updateSelectedVitals(respirationRate: v),
+                        onChangeEnd: (_) => vm.flushLiveState(),
                       ),
                     ),
 

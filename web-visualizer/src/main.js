@@ -6,16 +6,17 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
+import QRCode from 'qrcode';
 import { BoothScreenDisplays } from './scene/screenDisplays.js';
 import { createBoothScene } from './scene/createBooth.js';
 import { PeopleManager } from './scene/peopleManager.js';
 import { StandbySimulator } from './scene/standbySimulator.js';
 import { LabelsOverlay } from './ui/labelsOverlay.js';
 import {
-  BoothMqttBridge,
-  buildTopic,
-  loadSavedMqttConfig
-} from './mqtt/mqttClient.js';
+  BoothRealtimeReceiver,
+  loadSavedRoomConfig,
+  sanitizeRoomId
+} from './realtime/realtimeLink.js';
 
 // 1. Three.js Renderer, Scene, Camera & Post-Processing
 const canvasRoot = document.getElementById('canvas-root');
@@ -148,14 +149,19 @@ const occupancyLabelEl = document.getElementById('occupancy-label');
 const demoToggleBtn = document.getElementById('btn-demo-toggle');
 const demoToggleText = document.getElementById('demo-toggle-text');
 const metaModeEl = document.getElementById('meta-mode');
+const metaTransportEl = document.getElementById('meta-transport');
 const metaLastMsgEl = document.getElementById('meta-last-msg');
 
-const brokerPresetSelect = document.getElementById('select-broker-preset');
-const brokerInput = document.getElementById('input-broker');
 const roomInput = document.getElementById('input-room');
 const computedTopicEl = document.getElementById('computed-topic');
 const screenModeSelect = document.getElementById('select-screen-mode');
 const settingsDrawer = document.getElementById('settings-drawer');
+const pairModal = document.getElementById('pair-modal');
+const pairQrCanvas = document.getElementById('pair-qr-canvas');
+const pairUrlText = document.getElementById('pair-url-text');
+const statusP2pEl = document.getElementById('status-p2p');
+const statusHttpsEl = document.getElementById('status-https');
+const statusRoomEl = document.getElementById('status-room');
 const videoMuteBtn = document.getElementById('btn-video-mute');
 const videoMuteText = document.getElementById('video-mute-text');
 const iconSoundOn = document.getElementById('icon-sound-on');
@@ -175,18 +181,35 @@ updateVideoMuteUi = (muted) => {
 };
 updateVideoMuteUi(screenDisplays.muted);
 
-let liveMqttActive = false;
-let lastMqttMode = 'standby';
+let liveStreamActive = false;
+let lastStreamMode = 'standby';
 let lastRemoteCameraPreset = null;
 let lastRemoteScreenMode = null;
 let lastRemoteVideoMuted = null;
 
+function buildControllerUrl(room) {
+  const url = new URL('./controller/', window.location.href);
+  url.searchParams.set('room', sanitizeRoomId(room));
+  return url.toString();
+}
+
+function renderPairQr(room) {
+  const ctrlUrl = buildControllerUrl(room);
+  pairUrlText.textContent = ctrlUrl;
+  statusRoomEl.textContent = sanitizeRoomId(room);
+  QRCode.toCanvas(pairQrCanvas, ctrlUrl, {
+    width: 216,
+    margin: 1,
+    color: { dark: '#090b0f', light: '#ffffff' }
+  }).catch(() => {});
+}
+
 function updateDemoButtonUi() {
-  if (liveMqttActive) {
+  if (liveStreamActive) {
     demoToggleBtn.classList.remove('active');
     demoToggleBtn.classList.add('live-locked');
-    demoToggleText.textContent = `Live · ${lastMqttMode === 'camera' ? 'Camera' : 'Manual'}`;
-    metaModeEl.textContent = `Live MQTT (${lastMqttMode})`;
+    demoToggleText.textContent = `Live · ${lastStreamMode === 'camera' ? 'Camera' : 'Manual'}`;
+    metaModeEl.textContent = `Live (${lastStreamMode})`;
   } else if (standbySim.enabled) {
     demoToggleBtn.classList.add('active');
     demoToggleBtn.classList.remove('live-locked');
@@ -194,46 +217,41 @@ function updateDemoButtonUi() {
     metaModeEl.textContent = 'Local Standby Sim';
   } else {
     demoToggleBtn.classList.remove('active', 'live-locked');
-    demoToggleText.textContent = 'Waiting for MQTT';
-    metaModeEl.textContent = 'Idle (Awaiting MQTT)';
+    demoToggleText.textContent = 'Waiting for Controller';
+    metaModeEl.textContent = 'Idle (Awaiting Controller)';
   }
 }
 
-const initialConfig = loadSavedMqttConfig();
-brokerInput.value = initialConfig.brokerUrl;
-roomInput.value = initialConfig.roomId;
-computedTopicEl.textContent = initialConfig.topic;
+const initialRoom = loadSavedRoomConfig();
+roomInput.value = initialRoom.roomId;
+computedTopicEl.textContent = `P2P + HTTPS-443 · ${initialRoom.roomId}`;
+renderPairQr(initialRoom.roomId);
 
-if (
-  [
-    'wss://broker.emqx.io:8084/mqtt',
-    'wss://test.mosquitto.org:8081/mqtt',
-    'wss://broker.hivemq.com:8884/mqtt'
-  ].includes(initialConfig.brokerUrl)
-) {
-  brokerPresetSelect.value = initialConfig.brokerUrl;
-} else {
-  brokerPresetSelect.value = 'custom';
-}
-
-const mqttBridge = new BoothMqttBridge({
-  onStatus(state, message, topic) {
+const realtimeLink = new BoothRealtimeReceiver({
+  onStatus(state, message, channels) {
     statusDotEl.className = 'live-dot';
     if (state === 'connected') {
-      statusDotEl.classList.add(liveMqttActive ? 'live-stream' : 'connected');
+      statusDotEl.classList.add(liveStreamActive ? 'live-stream' : 'connected');
     } else if (state === 'error') {
       statusDotEl.classList.add('error');
     }
     statusLabelEl.textContent = message;
-    computedTopicEl.textContent = topic;
+    if (channels) {
+      statusP2pEl.textContent =
+        channels.p2pPeers > 0 ? `Linked (${channels.p2pPeers})` : channels.p2pState;
+      statusHttpsEl.textContent = channels.httpsState;
+      statusRoomEl.textContent = channels.roomId;
+      metaTransportEl.textContent = channels.activeTransport;
+    }
   },
-  onTelemetry(payload, rxCount) {
-    liveMqttActive = true;
+  onTelemetry(payload, rxCount, transportName) {
+    liveStreamActive = true;
     standbySim.enabled = false;
-    lastMqttMode = payload.mode || 'manual';
+    lastStreamMode = payload.mode || 'manual';
 
     statusDotEl.className = 'live-dot live-stream';
-    statusLabelEl.textContent = `Live · ${mqttBridge.roomId} (RX #${rxCount})`;
+    statusLabelEl.textContent = `${transportName} · ${realtimeLink.roomId} (RX #${rxCount})`;
+    metaTransportEl.textContent = transportName;
     metaLastMsgEl.textContent = `${new Date().toLocaleTimeString()} (#${rxCount})`;
 
     peopleManager.reconcileVisitors(payload.people);
@@ -258,7 +276,6 @@ const mqttBridge = new BoothMqttBridge({
     if (payload.videoMuted !== null && payload.videoMuted !== lastRemoteVideoMuted) {
       const isInitialSync = lastRemoteVideoMuted === null;
       lastRemoteVideoMuted = payload.videoMuted;
-      // On first remote packet only enforce mute=true; subsequent explicit toggles apply both ways
       if (!isInitialSync || payload.videoMuted === true) {
         screenDisplays.setMuted(payload.videoMuted, { fromUser: false });
       }
@@ -266,7 +283,7 @@ const mqttBridge = new BoothMqttBridge({
   }
 });
 
-mqttBridge.connect(initialConfig.brokerUrl, initialConfig.roomId);
+realtimeLink.connect(initialRoom.roomId);
 updateDemoButtonUi();
 
 // 5. UI Controls & Keyboard Shortcuts
@@ -275,11 +292,11 @@ document.querySelectorAll('.cam-btn').forEach((btn) => {
 });
 
 demoToggleBtn.addEventListener('click', () => {
-  if (liveMqttActive) {
-    liveMqttActive = false;
+  if (liveStreamActive) {
+    liveStreamActive = false;
     standbySim.enabled = true;
     statusDotEl.className = 'live-dot connected';
-    statusLabelEl.textContent = `MQTT ready · ${mqttBridge.roomId}`;
+    statusLabelEl.textContent = `Ready · ${realtimeLink.roomId}`;
   } else {
     standbySim.enabled = !standbySim.enabled;
     if (!standbySim.enabled) {
@@ -287,6 +304,30 @@ demoToggleBtn.addEventListener('click', () => {
     }
   }
   updateDemoButtonUi();
+});
+
+function togglePairModal(forceOpen) {
+  const open = typeof forceOpen === 'boolean' ? forceOpen : !pairModal.classList.contains('open');
+  if (open) renderPairQr(realtimeLink.roomId);
+  pairModal.classList.toggle('open', open);
+  pairModal.setAttribute('aria-hidden', String(!open));
+}
+
+document.getElementById('btn-pair-phone').addEventListener('click', () => togglePairModal());
+document.getElementById('btn-close-pair').addEventListener('click', () => togglePairModal(false));
+pairModal.addEventListener('click', (e) => {
+  if (e.target === pairModal) togglePairModal(false);
+});
+document.getElementById('btn-pair-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(buildControllerUrl(realtimeLink.roomId));
+    const btn = document.getElementById('btn-pair-copy');
+    btn.textContent = 'Copied!';
+    setTimeout(() => (btn.textContent = 'Copy Controller URL'), 1500);
+  } catch (_) {}
+});
+document.getElementById('btn-pair-open').addEventListener('click', () => {
+  window.open(buildControllerUrl(realtimeLink.roomId), '_blank', 'noopener');
 });
 
 function toggleSettings(forceOpen) {
@@ -299,31 +340,26 @@ function toggleSettings(forceOpen) {
 document.getElementById('btn-settings').addEventListener('click', () => toggleSettings());
 document.getElementById('btn-close-settings').addEventListener('click', () => toggleSettings(false));
 
-brokerPresetSelect.addEventListener('change', () => {
-  if (brokerPresetSelect.value !== 'custom') {
-    brokerInput.value = brokerPresetSelect.value;
-  }
-});
-
 screenModeSelect.addEventListener('change', () => {
   screenDisplays.setMode(screenModeSelect.value);
 });
 
 roomInput.addEventListener('input', () => {
-  computedTopicEl.textContent = buildTopic(roomInput.value);
+  computedTopicEl.textContent = `P2P + HTTPS-443 · ${sanitizeRoomId(roomInput.value)}`;
 });
 
 document.getElementById('btn-reconnect').addEventListener('click', () => {
-  liveMqttActive = false;
-  mqttBridge.connect(brokerInput.value, roomInput.value);
+  liveStreamActive = false;
+  const nextRoom = sanitizeRoomId(roomInput.value);
+  roomInput.value = nextRoom;
+  realtimeLink.connect(nextRoom);
+  renderPairQr(nextRoom);
   updateDemoButtonUi();
 });
 
 document.getElementById('btn-copy-link').addEventListener('click', async () => {
-  const url = new URL('./controller/', window.location.href);
-  url.searchParams.set('room', roomInput.value.trim() || 'qu-pavilion-2026');
   try {
-    await navigator.clipboard.writeText(url.toString());
+    await navigator.clipboard.writeText(buildControllerUrl(roomInput.value));
     const btn = document.getElementById('btn-copy-link');
     btn.textContent = 'Copied Controller URL';
     setTimeout(() => (btn.textContent = 'Copy Controller URL'), 1600);
@@ -332,7 +368,7 @@ document.getElementById('btn-copy-link').addEventListener('click', async () => {
 
 document.querySelectorAll('[data-scenario]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    liveMqttActive = false;
+    liveStreamActive = false;
     standbySim.setScenario(btn.dataset.scenario);
     if (btn.dataset.scenario === 'clear') {
       peopleManager.reconcileVisitors([]);
@@ -378,6 +414,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === 'h') toggleHudHidden();
+  else if (k === 'p') togglePairModal();
   else if (k === 'm') screenDisplays.toggleMute();
   else if (k === 'f') toggleFullscreen();
   else if (k === 's') toggleSettings();
@@ -386,7 +423,10 @@ window.addEventListener('keydown', (e) => {
   else if (k === '3') setCameraPreset('front');
   else if (k === '4') setCameraPreset('side');
   else if (k === '5') setCameraPreset('top');
-  else if (k === 'escape') toggleSettings(false);
+  else if (k === 'escape') {
+    toggleSettings(false);
+    togglePairModal(false);
+  }
 });
 
 window.addEventListener('resize', () => {
@@ -407,7 +447,7 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.08);
   const elapsed = clock.elapsedTime;
 
-  if (!liveMqttActive && standbySim.enabled && elapsed - lastStandbyFeed > 0.25) {
+  if (!liveStreamActive && standbySim.enabled && elapsed - lastStandbyFeed > 0.25) {
     lastStandbyFeed = elapsed;
     const sample = standbySim.sample(elapsed);
     peopleManager.reconcileVisitors(sample.people);
@@ -432,8 +472,8 @@ function animate() {
       respirationRate: p.respirationRate
     })),
     {
-      live: liveMqttActive,
-      topic: mqttBridge.topic,
+      live: liveStreamActive,
+      topic: `Room: ${realtimeLink.roomId}`,
       presenterCount: presenters.length
     }
   );

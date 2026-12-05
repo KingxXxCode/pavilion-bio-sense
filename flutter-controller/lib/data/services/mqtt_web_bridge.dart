@@ -3,23 +3,27 @@ import '../../domain/models/booth_models.dart';
 import 'mqtt_web_bridge_stub.dart'
     if (dart.library.js_interop) 'mqtt_web_bridge_web.dart' as impl;
 
-bool get isWebMqttBridgeAvailable => impl.isAvailable;
+bool get isRealtimeBridgeAvailable => impl.isAvailable;
 
-Future<void> webMqttConnect({
+Future<void> realtimeConnect({
   required MqttConfig config,
   required void Function(MqttLinkStatus status, String message) onStatus,
 }) {
   return impl.connect(config: config, onStatus: onStatus);
 }
 
-bool webMqttPublish({
-  required String topic,
+bool realtimePublish({
   required String payload,
-  required bool qos1,
+  required bool important,
+  required bool isHeartbeat,
 }) {
-  return impl.publish(topic: topic, payload: payload, qos1: qos1);
+  return impl.publish(
+    payload: payload,
+    important: important,
+    isHeartbeat: isHeartbeat,
+  );
 }
 
-void webMqttDisconnect() {
+void realtimeDisconnect() {
   impl.disconnect();
 }
