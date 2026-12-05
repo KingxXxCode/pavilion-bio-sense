@@ -115,11 +115,13 @@ export class BoothRealtimeReceiver {
     this.httpsState = 'connecting';
     this.localState = 'idle';
 
-    // Deduplication & active-controller ownership (prevents stale tabs fighting active phone)
+    // Deduplication & active-controller ownership (prevents forgotten tabs fighting active phone)
     this._lastSeqBySender = new Map();
     this._lastTsBySender = new Map();
+    this._lastFingerprintBySender = new Map();
+    this._lastVitalsSigBySender = new Map();
     this._activeSenderId = null;
-    this._activeInteractionTs = 0;
+    this._lastActiveSeenMs = 0;
     this._lastSseMsgMs = 0;
     this._lastHttpsAckSentMs = 0;
     this._disposed = false;
@@ -150,8 +152,10 @@ export class BoothRealtimeReceiver {
 
     this._lastSeqBySender.clear();
     this._lastTsBySender.clear();
+    this._lastFingerprintBySender.clear();
+    this._lastVitalsSigBySender.clear();
     this._activeSenderId = null;
-    this._activeInteractionTs = 0;
+    this._lastActiveSeenMs = 0;
     this.p2pState = 'connecting';
     this.httpsState = 'connecting';
     this.localState = 'ready';
@@ -377,6 +381,41 @@ export class BoothRealtimeReceiver {
     conn.on('error', cleanup);
   }
 
+  _computeStructuralFingerprint(parsed) {
+    const pSig = parsed.people
+      .map((p) => `${p.id}:${p.x.toFixed(2)},${p.y.toFixed(2)}`)
+      .join('|');
+    const prSig = (parsed.presenters || [])
+      .map((pr) => `${pr.id}:${pr.x.toFixed(2)},${pr.y.toFixed(2)}`)
+      .join('|');
+    return [
+      parsed.mode,
+      parsed.cameraPreset || '',
+      parsed.screenMode || '',
+      String(parsed.videoMuted),
+      pSig,
+      prSig
+    ].join('#');
+  }
+
+  _hasSignificantVitalsChange(senderId, parsed) {
+    const prev = this._lastVitalsSigBySender.get(senderId);
+    const next = new Map(
+      parsed.people.map((p) => [p.id, { hr: p.heartRate, rr: p.respirationRate }])
+    );
+    this._lastVitalsSigBySender.set(senderId, next);
+    if (!prev || prev.size !== next.size) return false;
+    for (const [id, v] of next.entries()) {
+      const old = prev.get(id);
+      if (!old) return true;
+      // Ignore small organic drift (+/-3 bpm, +/-2 rpm); treat slider moves as real user edits
+      if (Math.abs(v.hr - old.hr) >= 5 || Math.abs(v.rr - old.rr) >= 3) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   _handleRawPacket(rawObj, transportName) {
     const parsed = parseTelemetryObject(rawObj);
     if (!parsed) return null;
@@ -392,23 +431,34 @@ export class BoothRealtimeReceiver {
     }
     this._lastTsBySender.set(parsed.senderId, parsed.timestamp);
 
-    // 2. Prevent idle background controller tabs from overwriting an actively used phone!
-    const now = Date.now();
-    if (
-      parsed.isHeartbeat &&
-      this._activeSenderId &&
-      parsed.senderId !== this._activeSenderId &&
-      now - this._activeInteractionTs < 45000
-    ) {
-      return null;
-    }
+    // 2. Detect whether this sender actually made a real edit vs passive/idle heartbeat
+    const fp = this._computeStructuralFingerprint(parsed);
+    const prevFp = this._lastFingerprintBySender.get(parsed.senderId);
+    const vitalsEdited = this._hasSignificantVitalsChange(parsed.senderId, parsed);
+    this._lastFingerprintBySender.set(parsed.senderId, fp);
 
-    if (!parsed.isHeartbeat || !this._activeSenderId) {
+    const hasPrev = prevFp !== undefined;
+    const stateChanged = hasPrev ? fp !== prevFp || vitalsEdited : false;
+    const isPassiveHeartbeat = parsed.isHeartbeat || (hasPrev && !stateChanged);
+
+    const now = Date.now();
+    const activeStillAlive =
+      this._activeSenderId !== null && now - this._lastActiveSeenMs < 45000;
+
+    if (this._activeSenderId && parsed.senderId !== this._activeSenderId) {
+      // Another controller tab can ONLY take over if the user genuinely edited something on it
+      // (or if the previous active controller has gone completely silent for 45s)
+      if (!stateChanged && activeStillAlive) {
+        return null;
+      }
+      if (isPassiveHeartbeat && activeStillAlive) {
+        return null;
+      }
       this._activeSenderId = parsed.senderId;
-      this._activeInteractionTs = now;
-    } else if (parsed.senderId === this._activeSenderId) {
-      // Keep active ownership alive while the active sender is still ticking
-      this._activeInteractionTs = Math.max(this._activeInteractionTs, now - 10000);
+      this._lastActiveSeenMs = now;
+    } else {
+      this._activeSenderId = parsed.senderId;
+      this._lastActiveSeenMs = now;
     }
 
     this.receivedCount++;

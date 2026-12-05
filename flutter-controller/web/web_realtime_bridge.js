@@ -328,6 +328,11 @@
   }
 
   function publish(payloadJsonText, important, isHeartbeat) {
+    // Never let a backgrounded/forgotten browser tab spam idle heartbeats!
+    if (isHeartbeat && typeof document !== 'undefined' && document.hidden) {
+      return false;
+    }
+
     let obj;
     try {
       obj = JSON.parse(payloadJsonText);
