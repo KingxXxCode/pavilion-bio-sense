@@ -190,7 +190,7 @@ let lastRemoteVideoMuted = null;
 function buildControllerUrl(room) {
   const url = new URL('./controller/', window.location.href);
   url.searchParams.set('room', sanitizeRoomId(room));
-  url.searchParams.set('v', '4');
+  url.searchParams.set('v', '5');
   return url.toString();
 }
 
@@ -225,7 +225,7 @@ function updateDemoButtonUi() {
 
 const initialRoom = loadSavedRoomConfig();
 roomInput.value = initialRoom.roomId;
-computedTopicEl.textContent = `P2P + HTTPS-443 · ${initialRoom.roomId}`;
+computedTopicEl.textContent = `P2P + WS-443 · ${initialRoom.roomId}`;
 renderPairQr(initialRoom.roomId);
 
 const realtimeLink = new BoothRealtimeReceiver({
@@ -240,7 +240,10 @@ const realtimeLink = new BoothRealtimeReceiver({
     if (channels) {
       statusP2pEl.textContent =
         channels.p2pPeers > 0 ? `Linked (${channels.p2pPeers})` : channels.p2pState;
-      statusHttpsEl.textContent = channels.httpsState;
+      statusHttpsEl.textContent =
+        channels.wsState && channels.wsState.includes('live')
+          ? `WS ${channels.wsState}`
+          : channels.httpsState;
       statusRoomEl.textContent = channels.roomId;
       metaTransportEl.textContent = channels.activeTransport;
     }

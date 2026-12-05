@@ -251,7 +251,7 @@
     rafId = requestAnimationFrame(loop);
 
     const nowMs = performance.now();
-    if (detectBusy || !videoEl || videoEl.readyState < 2 || nowMs - lastDetectMs < 130) {
+    if (detectBusy || !videoEl || videoEl.readyState < 2 || nowMs - lastDetectMs < 115) {
       return;
     }
 
@@ -260,7 +260,7 @@
     lastDetectMs = nowMs;
 
     modelPromise
-      .then((model) => model.detect(videoEl, 8, 0.36))
+      .then((model) => model.detect(videoEl, 8, 0.32))
       .then((predictions) => {
         if (!running) return;
         const vw = videoEl.videoWidth || 640;

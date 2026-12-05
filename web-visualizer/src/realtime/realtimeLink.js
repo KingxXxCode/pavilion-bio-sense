@@ -1,4 +1,9 @@
 import { Peer } from 'peerjs';
+import {
+  EphemeralWsPool,
+  KIND_CONTROL,
+  KIND_TELEMETRY
+} from './ephemeralWsRelay.js';
 
 const STORAGE_KEY_ROOM = 'booth_vitals_explicit_room_v4';
 export const DEFAULT_ROOM_ID = 'qu-pavilion-2026';
@@ -18,6 +23,7 @@ export function buildChannelNames(roomId) {
   return {
     roomId: clean,
     peerHostId: `pbs-v3-host-${clean}`,
+    wsRoomTag: `pbs_v5_${slug}`,
     ntfyTopic: `pbs_v3_hayat_${slug}`,
     ntfyAckTopic: `pbs_v3_ack_${slug}`,
     broadcastName: `pbs_v3_local_${clean}`
@@ -104,6 +110,7 @@ export class BoothRealtimeReceiver {
 
     this.peer = null;
     this.conns = new Set();
+    this.wsPool = null;
     this.eventSource = null;
     this.broadcastChannel = null;
     this.reconnectTimer = null;
@@ -112,6 +119,7 @@ export class BoothRealtimeReceiver {
     this.receivedCount = 0;
     this.activeTransport = 'Standby';
     this.p2pState = 'connecting';
+    this.wsState = 'connecting';
     this.httpsState = 'connecting';
     this.localState = 'idle';
 
@@ -123,6 +131,7 @@ export class BoothRealtimeReceiver {
     this._activeSenderId = null;
     this._lastActiveSeenMs = 0;
     this._lastSseMsgMs = 0;
+    this._lastWsAckSentMs = 0;
     this._lastHttpsAckSentMs = 0;
     this._disposed = false;
   }
@@ -134,6 +143,7 @@ export class BoothRealtimeReceiver {
       ntfyTopic: this.channels.ntfyTopic,
       p2pPeers: this.conns.size,
       p2pState: this.p2pState,
+      wsState: this.wsState,
       httpsState: this.httpsState,
       localState: this.localState,
       activeTransport: this.activeTransport,
@@ -157,14 +167,55 @@ export class BoothRealtimeReceiver {
     this._activeSenderId = null;
     this._lastActiveSeenMs = 0;
     this.p2pState = 'connecting';
+    this.wsState = 'connecting';
     this.httpsState = 'connecting';
     this.localState = 'ready';
 
     this._emitSummaryStatus();
     this._startLocalBroadcast();
+    this._startEphemeralWs();
     this._startHttpsRelay();
     this._startHttpsPollSafetyNet();
     this._startPeerHost();
+  }
+
+  _startEphemeralWs() {
+    let sentHello = false;
+    this.wsPool = new EphemeralWsPool({
+      roomTag: this.channels.wsRoomTag,
+      subscribeKinds: [KIND_TELEMETRY],
+      onStatus: (openCount, total) => {
+        if (this._disposed) return;
+        this.wsState = openCount > 0 ? `${openCount}/${total} live` : 'reconnecting';
+        if (openCount > 0 && !sentHello) {
+          sentHello = true;
+          this.wsPool.publish(KIND_CONTROL, {
+            type: 'viz_hello',
+            room: this.roomId,
+            ts: Date.now()
+          });
+        }
+        this._emitSummaryStatus();
+      },
+      onMessage: (payload) => {
+        if (this._disposed) return;
+        const accepted = this._handleRawPacket(payload, 'WS-443');
+        if (accepted) {
+          const now = Date.now();
+          if (now - this._lastWsAckSentMs >= 450) {
+            this._lastWsAckSentMs = now;
+            this.wsPool?.publish(KIND_CONTROL, {
+              type: 'ack',
+              seq: accepted.seq,
+              rxCount: this.receivedCount,
+              via: 'WS-443',
+              ts: now
+            });
+          }
+        }
+      }
+    });
+    this.wsPool.connect();
   }
 
   _startLocalBroadcast() {
@@ -470,7 +521,7 @@ export class BoothRealtimeReceiver {
 
   _emitSummaryStatus() {
     let state = 'connecting';
-    let label = `Linking v4 · ${this.roomId}`;
+    let label = `Linking v5 · ${this.roomId}`;
 
     if (this.conns.size > 0) {
       state = 'connected';
@@ -481,9 +532,13 @@ export class BoothRealtimeReceiver {
     } else if (this.receivedCount > 0) {
       state = 'connected';
       label = `${this.activeTransport} · ${this.roomId} (RX #${this.receivedCount})`;
-    } else if (this.p2pState === 'listening' || this.httpsState === 'ready') {
+    } else if (
+      (this.wsPool && this.wsPool.openCount > 0) ||
+      this.p2pState === 'listening' ||
+      this.httpsState === 'ready'
+    ) {
       state = 'connected';
-      label = `v4 Ready · ${this.roomId}`;
+      label = `v5 Ready · ${this.roomId}`;
     }
 
     this.onStatus?.(state, label, this.getChannelStates());
@@ -495,6 +550,13 @@ export class BoothRealtimeReceiver {
     this.reconnectTimer = null;
     clearInterval(this.pollTimer);
     this.pollTimer = null;
+
+    if (this.wsPool) {
+      try {
+        this.wsPool.disconnect();
+      } catch (_) {}
+      this.wsPool = null;
+    }
 
     for (const c of this.conns) {
       try {

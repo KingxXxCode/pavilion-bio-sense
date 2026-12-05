@@ -466,13 +466,17 @@ class BoothControllerViewModel extends ChangeNotifier {
     List<BoothSubject> subjects,
     List<DetectedBox> boxes,
   ) {
+    final prevEmpty = _cameraSubjects.isEmpty;
     final countChanged = subjects.length != _cameraSubjects.length;
     _cameraSubjects = subjects;
     _detectedBoxes = boxes;
     notifyListeners();
 
     if (_mode == ControlMode.camera && _cameraBroadcastActive) {
-      publishNow(force: countChanged, reliable: countChanged);
+      // Avoid spamming empty 0-person frames; stream every live detection & count change immediately!
+      if (countChanged || subjects.isNotEmpty || !prevEmpty) {
+        publishNow(force: countChanged, reliable: countChanged);
+      }
     }
   }
 
