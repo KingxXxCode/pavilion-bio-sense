@@ -37,7 +37,7 @@ class _ManualControlViewState extends State<ManualControlView> {
           Row(
             children: [
               Text(
-                'Visitors (${subjects.length})',
+                'Patients (${subjects.length})',
                 style: const TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w600,
@@ -47,7 +47,7 @@ class _ManualControlViewState extends State<ManualControlView> {
               const Spacer(),
               _CompactActionButton(
                 icon: Icons.person_add_alt_1_rounded,
-                label: '+ Visitor',
+                label: '+ Patient',
                 accent: AppColors.cyan,
                 onTap: vm.addRandomSubject,
               ),
@@ -88,7 +88,7 @@ class _ManualControlViewState extends State<ManualControlView> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Gold corridor = Presenters behind tables. Blue grid = Visitors. Tap to spawn or drag live.',
+            'Gold corridor = Presenters behind tables. Blue grid = Patients. Tap to spawn or drag live.',
             style: TextStyle(fontSize: 11.5, color: AppColors.slate),
           ),
           const SizedBox(height: 12),
@@ -229,7 +229,7 @@ class _ManualControlViewState extends State<ManualControlView> {
                         const Spacer(),
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          tooltip: 'Remove visitor',
+                          tooltip: 'Remove patient',
                           icon: const Icon(
                             Icons.delete_outline_rounded,
                             size: 20,
@@ -408,7 +408,7 @@ class _ManualControlViewState extends State<ManualControlView> {
                         onTap: () => vm.applyScenario('solo'),
                       ),
                       _ScenarioChip(
-                        label: '2 Visitors',
+                        label: '2 Patients',
                         onTap: () => vm.applyScenario('duo'),
                       ),
                       _ScenarioChip(

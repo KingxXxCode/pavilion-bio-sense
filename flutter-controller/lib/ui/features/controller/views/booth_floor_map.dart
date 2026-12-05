@@ -391,7 +391,7 @@ class _BoothFloorPainter extends CustomPainter {
     if (subjects.isEmpty) {
       final hint = TextPainter(
         text: const TextSpan(
-          text: 'Visitor Zone — tap anywhere here to place a visitor',
+          text: 'Patient Zone — tap anywhere here to place a patient',
           style: TextStyle(color: AppColors.slate, fontSize: 12),
         ),
         textDirection: TextDirection.ltr,

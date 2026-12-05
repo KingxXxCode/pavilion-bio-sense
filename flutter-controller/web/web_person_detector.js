@@ -161,7 +161,7 @@
       const rr = Math.max(8, Math.min(36, tr.baseRr + Math.cos(tSec * 0.28 + tr.displayIndex * 1.1) * 1.1));
       return {
         id: `web_${tr.key}`,
-        label: `Visitor ${i + 1}`,
+        label: `Patient ${i + 1}`,
         x: tr.x,
         y: tr.y,
         heartRate: hr,

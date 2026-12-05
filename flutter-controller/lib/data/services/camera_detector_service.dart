@@ -199,7 +199,7 @@ class CameraDetectorService {
             .clamp(48.0, 165.0);
         final rr = (tr.baseRr + cos(tSec * 0.28 + tr.displayIndex * 1.1) * 1.1)
             .clamp(8.0, 36.0);
-        final label = 'Visitor ${i + 1}';
+        final label = 'Patient ${i + 1}';
 
         subjects.add(
           BoothSubject(

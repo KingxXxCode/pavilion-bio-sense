@@ -196,7 +196,7 @@ export class LabelsOverlay {
   _renderRail(visitors, presenters) {
     if (visitors.length === 0 && presenters.length === 0) {
       this.railRoot.innerHTML =
-        '<div class="rail-empty">Booth floor clear — add visitors or presenters from controller</div>';
+        '<div class="rail-empty">Booth floor clear — add patients or presenters from controller</div>';
       return;
     }
 

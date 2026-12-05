@@ -460,7 +460,7 @@ function animate() {
 
   const { visitors, presenters, all } = peopleManager.update(dt, elapsed);
 
-  const vText = visitors.length === 1 ? '1 visitor' : `${visitors.length} visitors`;
+  const vText = visitors.length === 1 ? '1 patient' : `${visitors.length} patients`;
   const pText = presenters.length === 1 ? '1 presenter' : `${presenters.length} presenters`;
   occupancyLabelEl.textContent = `${vText}, ${pText}`;
 

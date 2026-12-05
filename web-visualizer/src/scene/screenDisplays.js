@@ -408,7 +408,7 @@ export class BoothScreenDisplays {
 
     ctx.fillStyle = 'rgba(238, 244, 250, 0.68)';
     ctx.font = '500 22px "Space Grotesk", sans-serif';
-    ctx.fillText(people.length === 1 ? 'Active visitor' : 'Active visitors', rx, 260);
+    ctx.fillText(people.length === 1 ? 'Active patient' : 'Active patients', rx, 260);
   }
 
   _drawBay3Spectrum(screen, t, people) {
@@ -489,6 +489,6 @@ export class BoothScreenDisplays {
 
     ctx.fillStyle = '#eef4fa';
     ctx.font = '600 24px "Space Grotesk", sans-serif';
-    ctx.fillText(`Visitors: ${people.length}   Presenters: ${meta.presenterCount ?? 0}`, 36, h - 38);
+    ctx.fillText(`Patients: ${people.length}   Presenters: ${meta.presenterCount ?? 0}`, 36, h - 38);
   }
 }

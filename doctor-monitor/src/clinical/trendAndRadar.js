@@ -207,7 +207,7 @@ export function drawRadarMap(canvas, patients, presenters, selectedId) {
 
     ctx.font = '600 10px "IBM Plex Mono", monospace';
     ctx.fillStyle = '#EDF3F8';
-    const shortTag = `${p.label.replace(/^Subject\s*/i, 'S').replace(/^Visitor\s*/i, 'V')} · ${Math.round(p.eval.hr)}`;
+    const shortTag = `${p.label.replace(/^Subject\s*/i, 'S').replace(/^(?:Patient|Visitor)\s*/i, 'P')} · ${Math.round(p.eval.hr)}`;
     const tx = Math.min(w - 64, Math.max(6, px + 8));
     const ty = Math.min(h - 6, Math.max(zoneTop + 4, py + 3));
     ctx.fillText(shortTag, tx, ty);
