@@ -139,6 +139,14 @@
           if (latestPayloadObj) {
             wsPool?.publish(api.KIND_TELEMETRY, latestPayloadObj);
           }
+        } else if (msg.type === 'doc_hello') {
+          lastAnyAckMs = Date.now();
+          if (!p2pOpen) lastAckVia = 'WS-443';
+          ackCount = Math.max(ackCount, 1);
+          updateStatusBanner();
+          if (latestPayloadObj) {
+            wsPool?.publish(api.KIND_TELEMETRY, latestPayloadObj);
+          }
         } else if (msg.type === 'ack') {
           lastAnyAckMs = Date.now();
           lastAckVia = msg.via || 'WS-443';
@@ -450,13 +458,11 @@
       }
     }
 
-    // 3. Port-443 Ephemeral WebSocket Pool (8-10 FPS real-time Camera Detect & Manual streaming, zero 429 limits!)
+    // 3. Port-443 Ephemeral WebSocket Pool (ALWAYS multicast at 8-10 FPS so BOTH the 3D Visualizer
+    //    AND any simultaneous Doctor Monitor displays stay synced in real time, zero 429 limits!)
     const p2pHealthy = p2pOpen && lastP2pAckMs > 0 && now - lastP2pAckMs < 4500;
-    let sentWs = false;
-    if (!p2pHealthy || seq <= 2) {
-      sentWs = sendViaWsPool(obj, Boolean(important) || seq <= 2);
-      if (sentWs) sentAnywhere = true;
-    }
+    const sentWs = sendViaWsPool(obj, Boolean(important) || seq <= 2);
+    if (sentWs) sentAnywhere = true;
 
     // 4. HTTPS-443 ntfy.sh fallback (ONLY if neither P2P nor WS-443 relays are open!)
     if (!p2pHealthy && !sentWs) {
