@@ -65,15 +65,18 @@ export class PatientOscilloscope {
     const dtPerSample = SWEEP_SECONDS / this.bufferLen;
     let ecgP = this.ecgPhase;
     let respP = this.respPhase;
-    for (let i = 0; i < this.bufferLen; i++) {
+    // Start sweeping cleanly from the erase-bar edge around the ring so there is ZERO discontinuity!
+    const startCursor = Math.floor(this.bufferLen * 0.72);
+    for (let k = 1; k <= this.bufferLen; k++) {
+      const idx = (startCursor + k) % this.bufferLen;
       ecgP = (ecgP + (this.smoothHr / 60) * dtPerSample) % 1;
       respP = (respP + (this.smoothRr / 60) * dtPerSample) % 1;
-      this.ecgBuf[i] = sampleEcgCycle(ecgP);
-      this.respBuf[i] = sampleRespCycle(respP);
+      this.ecgBuf[idx] = sampleEcgCycle(ecgP);
+      this.respBuf[idx] = sampleRespCycle(respP);
     }
     this.ecgPhase = ecgP;
     this.respPhase = respP;
-    this.cursor = Math.floor(this.bufferLen * 0.72);
+    this.cursor = startCursor;
   }
 
   updateTargets(hr, rr, severity) {
@@ -172,10 +175,10 @@ export class PatientOscilloscope {
     const respColor = '#58C4FF';
 
     const gapSamples = 14;
-    const ecgBaseY = splitY * 0.68;
-    const ecgAmp = splitY * 0.54;
-    const respTop = splitY + 9;
-    const respHeight = cssH - splitY - 17;
+    const ecgBaseY = splitY * 0.73;
+    const ecgAmp = splitY * 0.50;
+    const respTop = splitY + 14;
+    const respHeight = cssH - splitY - 21;
 
     // Helper to draw a sweep trace skipping the dark erase gap ahead of cursor
     const drawSweep = (buf, color, mapY, lineWidth) => {
