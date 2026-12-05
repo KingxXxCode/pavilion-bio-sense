@@ -1,6 +1,8 @@
 # Node / Vite
 web-visualizer/node_modules/
 web-visualizer/dist/
+doctor-monitor/node_modules/
+doctor-monitor/dist/
 
 # Flutter
 flutter-controller/.dart_tool/
