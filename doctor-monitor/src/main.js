@@ -272,10 +272,11 @@ function reconcilePatients(rawPeople, rawPresenters) {
     const prev = patientStore.get(id);
     const evalRes = evaluatePatient(raw);
 
+    const rawLabel = (raw.label || `Patient ${String(idx + 1).padStart(2, '0')}`).trim();
     const record = {
       id,
       orderIndex: idx + 1,
-      label: raw.label || `Subject ${String(idx + 1).padStart(2, '0')}`,
+      label: rawLabel.replace(/^(?:visitor|subject)\b/i, 'Patient'),
       x: Number(raw.x ?? 0.5),
       y: Number(raw.y ?? 0.5),
       confidence: Math.round(Math.max(0.5, Math.min(1, Number(raw.confidence ?? 0.96))) * 100),

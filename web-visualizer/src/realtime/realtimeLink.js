@@ -56,7 +56,7 @@ function parseTelemetryObject(parsed) {
   const rawPeople = Array.isArray(parsed.people) ? parsed.people : [];
   const people = rawPeople.map((p, idx) => ({
     id: String(p.id ?? `p${idx + 1}`),
-    label: p.label || `Subject ${String(idx + 1).padStart(2, '0')}`,
+    label: String(p.label || `Patient ${String(idx + 1).padStart(2, '0')}`).replace(/^(?:visitor|subject)\b/i, 'Patient'),
     x: Number(p.x ?? 0.5),
     y: Number(p.y ?? 0.5),
     heartRate: Number(p.heartRate ?? p.hr ?? 74),

@@ -19,7 +19,7 @@ export class StandbyClinicalSim {
       people: [
         {
           id: 'demo_1',
-          label: 'Subject 01',
+          label: 'Patient 01',
           x: 0.28 + Math.sin(t * 0.14) * 0.03,
           y: 0.34,
           heartRate: 71 + Math.sin(t * 0.35) * 3.2,
@@ -28,7 +28,7 @@ export class StandbyClinicalSim {
         },
         {
           id: 'demo_2',
-          label: 'Subject 02',
+          label: 'Patient 02',
           x: 0.54 + Math.cos(t * 0.12) * 0.03,
           y: 0.58,
           heartRate: 106 + Math.sin(t * 0.42 + 1.1) * 4.5,
@@ -37,7 +37,7 @@ export class StandbyClinicalSim {
         },
         {
           id: 'demo_3',
-          label: 'Subject 03',
+          label: 'Patient 03',
           x: 0.77,
           y: 0.42 + Math.sin(t * 0.16) * 0.03,
           heartRate: 63 + Math.cos(t * 0.28 + 2.2) * 2.4,

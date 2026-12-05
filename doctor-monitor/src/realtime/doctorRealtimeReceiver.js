@@ -42,6 +42,14 @@ export function saveExplicitRoom(roomId) {
   }
 }
 
+function normalizePatientLabel(rawLabel, idx) {
+  const fallback = `Patient ${String(idx + 1).padStart(2, '0')}`;
+  if (!rawLabel || typeof rawLabel !== 'string') return fallback;
+  const cleaned = rawLabel.trim();
+  if (!cleaned) return fallback;
+  return cleaned.replace(/^(?:visitor|subject)\b/i, 'Patient');
+}
+
 function parseTelemetry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (raw.type === 'ack' || raw.type === 'viz_hello' || raw.type === 'doc_hello') return null;
@@ -49,7 +57,7 @@ function parseTelemetry(raw) {
   const rawPeople = Array.isArray(raw.people) ? raw.people : [];
   const people = rawPeople.map((p, idx) => ({
     id: String(p.id ?? `p${idx + 1}`),
-    label: p.label || `Subject ${String(idx + 1).padStart(2, '0')}`,
+    label: normalizePatientLabel(p.label, idx),
     x: Number(p.x ?? 0.5),
     y: Number(p.y ?? 0.5),
     heartRate: Number(p.heartRate ?? p.hr ?? 74),
